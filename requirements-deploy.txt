@@ -1,0 +1,4 @@
+# Extra libraries for real deployments (see docs/DEPLOYMENT.md). Install with:
+#   python -m pip install -r requirements-deploy.txt
+pymongo>=4.6        # database backend "mongodb"
+boto3>=1.34         # storage backend "s3" (AWS S3, MinIO, Wasabi, Cloudflare R2 ...)

@@ -1,0 +1,21 @@
+{
+  "_about": "How the organiser recognises each type of data and labels it from folder names. Folder names are matched case-insensitively anywhere in a file's path.",
+  "real_aliases": ["original_videos", "original", "originals", "real", "real_videos", "real_images", "real_audio", "real_text", "authentic", "genuine", "human", "bonafide", "bona_fide"],
+  "fake_aliases": ["fake_reels", "fake", "fakes", "ai", "ai_generated", "ai_videos", "generated", "synthetic", "deepfake", "deepfakes", "spoof", "machine", "llm"],
+  "modalities": {
+    "video": {"extensions": [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".mpg", ".mpeg", ".3gp"],
+              "real_folder": "original_videos", "fake_folder": "fake_reels"},
+    "image": {"extensions": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"],
+              "real_folder": "real", "fake_folder": "fake"},
+    "audio": {"extensions": [".wav", ".flac", ".ogg", ".mp3"],
+              "real_folder": "real", "fake_folder": "fake"},
+    "text":  {"extensions": [".txt", ".md"],
+              "real_folder": "real", "fake_folder": "fake"}
+  },
+  "ignore_folders": ["__macosx", ".git", "_extracted"],
+  "expected_counts": {
+    "train": {"video": {"real": 156, "fake": 156}},
+    "sample": {"video": {"real": 3, "fake": 3}},
+    "test": {"video": 40}
+  }
+}

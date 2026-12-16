@@ -1,0 +1,104 @@
+{
+  "_help": "Settings of the API server. Restart the server after a change. Every value can also be set with an environment variable (shown in docs/DEPLOYMENT.md), which is how containers are configured.",
+  "host": "127.0.0.1",
+  "_host": "127.0.0.1 keeps the app on this laptop only (the videos stay private). Use 0.0.0.0 only on a trusted network or behind HTTPS (see the deployment guide).",
+  "port": 8000,
+  "open_browser": true,
+  "token_hours": 8,
+  "login_attempts_before_lockout": 5,
+  "lockout_minutes": 5,
+  "data_dir": "server_data",
+  "cors_origins": [],
+  "branding": {
+    "_help": "Name and logo shown in the app and on the reports. The logo files are placeholders in webui/branding/ - replace them with your own (see webui/branding/README.md).",
+    "app_name": "AI Fake Data Detection",
+    "team": "Team Phoenix",
+    "logo": "webui/branding/logo.svg",
+    "report_logo": "webui/branding/logo.png"
+  },
+  "auth": {
+    "_help": "allow_registration lets people create their own account on the sign-in page; new accounts get registration_role (analyst = analyse, predict, reports; an admin can promote them). Google sign-in: create an OAuth client (type 'Web application') in Google Cloud Console, add the redirect URI http://localhost:8000/api/v1/auth/oidc/google/callback, put the client id here and the client secret in the environment variable AIVD_GOOGLE_CLIENT_SECRET, then set enabled to true. allowed_domains limits sign-in to e.g. your college domain (empty = any Google account); admin_emails get the admin role.",
+    "allow_registration": true,
+    "registration_role": "analyst",
+    "oidc": {
+      "google": {
+        "enabled": false,
+        "label": "Sign in with Google",
+        "client_id": "",
+        "client_secret_env": "AIVD_GOOGLE_CLIENT_SECRET",
+        "discovery_url": "https://accounts.google.com/.well-known/openid-configuration",
+        "allowed_domains": [],
+        "admin_emails": []
+      }
+    }
+  },
+  "uploads": {
+    "_help": "Large files are sent in chunks, so an upload can be resumed. max_upload_gb is the largest single file; free_space_margin_gb is kept free on the disk.",
+    "max_upload_gb": 20,
+    "chunk_mb": 32,
+    "free_space_margin_gb": 2
+  },
+  "database": {
+    "_help": "NoSQL document database for users, projects, jobs, analyses, prediction runs and reports. 'tinydb' = a file on this computer (no installation, good for a laptop). 'mongodb' = a MongoDB server for real deployments (set mongodb_url, or the AIVD_MONGODB_URL environment variable).",
+    "backend": "tinydb",
+    "tinydb_file": "server_data/aivd_db.json",
+    "mongodb_url": "mongodb://localhost:27017",
+    "mongodb_database": "aivd"
+  },
+  "storage": {
+    "_help": "Where datasets, project files and reports are kept. 'local' = folders in this project (data/, workspace/, outputs/). 's3' = any S3-compatible object store (AWS S3, MinIO, Wasabi, Cloudflare R2...); files are also kept in a local working copy while they are processed. Put the keys in environment variables (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY), never in this file.",
+    "backend": "local",
+    "s3": {
+      "bucket": "aivd-data",
+      "prefix": "team-phoenix/",
+      "region": "ap-south-1",
+      "endpoint_url": ""
+    }
+  },
+  "reports": {
+    "_help": "Formats offered for reports: pdf, docx (Word), pptx (PowerPoint), xlsx (Excel), csv. default_formats are pre-selected in the app. Reports are stored by date: outputs/reports/YYYY/MM/DD/<report id>/.",
+    "default_formats": [
+      "pdf",
+      "docx",
+      "xlsx",
+      "csv"
+    ]
+  },
+  "training": {
+    "_help": "Guidance thresholds used by the Train page and the training pre-flight check (editable in Settings -> Training guidance). The time per file is a rough guess for a laptop CPU, used only to show an estimate.",
+    "recommended_files_per_class": 50,
+    "min_files_per_class_warn": 20,
+    "imbalance_ratio_warn": 3,
+    "large_dataset_files": 400,
+    "large_dataset_gb": 5,
+    "partial_default_per_class": 100,
+    "folder_auto_partial": false,
+    "folder_partial_per_class": 100,
+    "zip_prompt_mb": 500,
+    "seconds_per_file": {
+      "video": 4,
+      "image": 0.6,
+      "audio": 2,
+      "text": 0.3
+    }
+  },
+  "security": {
+    "_help": "Sign-in and session security. session_idle_minutes: a session with no activity for this long ends. token_hours (above) is the longest a session can last. min_password_length and the lockout settings protect passwords. rate_limit_* slow down abuse (per client address; behind a reverse proxy set trust_proxy_headers to true so the real address is used). Roles: admin (everything), analyst (analyse, predict, reports, own data), viewer (read-only: look at results, predictions and reports). Every change is written to the audit log (Users and system -> Audit log).",
+    "session_idle_minutes": 60,
+    "max_sessions_per_user": 10,
+    "min_password_length": 10,
+    "login_rate_per_minute": 20,
+    "api_rate_per_minute": 900,
+    "upload_rate_per_minute": 30000,
+    "trust_proxy_headers": false,
+    "hsts": true,
+    "audit_retention_days": 365
+  },
+  "scaling": {
+    "_help": "How much work one server does at once, in three lanes so a long job never blocks another kind of work: training_jobs = training and robustness checks (memory hungry; 1 on a laptop), prediction_jobs = predictions and project runs (run next to a training job), light_jobs = sorting, imports, model downloads and report exports. Each can be a number or \"auto\" (chosen from the CPU cores). Parallel jobs share the CPU: each gets cores / (training + prediction jobs) threads. To serve more people, run several servers (docker compose --profile scale up --scale app=3) that share one MongoDB database and one S3 storage; each server runs the jobs that were started on it. api_workers = processes per server (leave 1 with TinyDB).",
+    "training_jobs": "auto",
+    "prediction_jobs": "auto",
+    "light_jobs": "auto",
+    "api_workers": 1
+  }
+}

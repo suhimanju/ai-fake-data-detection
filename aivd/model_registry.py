@@ -1,0 +1,488 @@
+"""
+Pretrained model catalogue (configs/models.json) and the local model store.
+
+Every pretrained model can be used in one of two ways:
+  * online  - loaded by its Hugging Face id ("openai/clip-vit-base-patch32"); the first use downloads it
+              into the Hugging Face cache on this computer;
+  * local   - a copy kept in model_store/<id>/, downloaded once through the app or imported from a
+              folder (for example one copied from a USB stick). It works without internet.
+
+Each model "family" is used by one feature plug-in:
+  clip     -> clip_embedding  (video, image)
+  wav2vec2 -> audio_embedding (audio)
+  gpt2     -> text_perplexity (text)
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import shutil
+from pathlib import Path
+
+from .config import CONFIG_DIR, PROJECT_DIR, load_json
+
+FAMILY_PLUGIN = {"clip": "clip_embedding", "wav2vec2": "audio_embedding", "gpt2": "text_perplexity"}
+CATALOG_FILE = CONFIG_DIR / "models.json"
+WEIGHT_PATTERNS = ["*.json", "*.safetensors", "*.txt", "*.model", "merges.txt", "vocab*"]
+
+
+def _raw():
+    with open(CATALOG_FILE, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def store_dir() -> Path:
+    return PROJECT_DIR / load_json(CATALOG_FILE).get("store_dir", "model_store")
+
+
+def catalog() -> dict:
+    return load_json(CATALOG_FILE)["models"]
+
+
+def get(model_id: str) -> dict:
+    cat = catalog()
+    if model_id not in cat:
+        raise KeyError(f"unknown model '{model_id}'. Known: {', '.join(cat)}")
+    return {"id": model_id, **cat[model_id]}
+
+
+def local_path(model_id: str) -> Path:
+    return store_dir() / model_id
+
+
+def _torch_allows_bin() -> bool:
+    """transformers refuses pytorch_model.bin files with PyTorch older than 2.6 (a security rule), so they
+    only count as usable weights when PyTorch is 2.6 or newer."""
+    return _torch_allows_bin_cached()
+
+
+import functools  # noqa: E402
+
+
+@functools.lru_cache(maxsize=1)
+def _torch_allows_bin_cached() -> bool:
+    try:
+        from importlib.metadata import version
+        parts = version("torch").split("+")[0].split(".")
+        return (int(parts[0]), int(parts[1])) >= (2, 6)
+    except Exception:  # noqa: BLE001  (torch not installed: nothing can load anyway, do not block)
+        return True
+
+
+@functools.lru_cache(maxsize=256)
+def _safetensors_ok(path: str, size: int, mtime: float) -> bool:
+    """True when the file is a complete safetensors file (its header says how long it must be)."""
+    import json as _json
+    import struct
+    try:
+        with open(path, "rb") as f:
+            n = struct.unpack("<Q", f.read(8))[0]
+            if n <= 0 or n > 100_000_000:
+                return False
+            header = _json.loads(f.read(n))
+        end = max((v["data_offsets"][1] for k, v in header.items() if k != "__metadata__"), default=0)
+        return size == 8 + n + end
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def usable_weights(folder: Path) -> tuple[Path | None, str]:
+    """(weights file, problem). A complete model.safetensors is best; pytorch_model.bin only with PyTorch >= 2.6."""
+    if os.environ.get("AIVD_OFFLINE_TEST") == "1":
+        for f in list(folder.glob("*.safetensors")) + list(folder.glob("*.bin")):
+            return f, ""
+    bad = []
+    for f in sorted(folder.glob("*.safetensors")):
+        st = f.stat()
+        if _safetensors_ok(str(f), st.st_size, st.st_mtime):
+            return f, ""
+        bad.append(f.name)
+    bins = sorted(folder.glob("pytorch_model*.bin"))
+    if bins:
+        if _torch_allows_bin():
+            return bins[0], ""
+        return None, ("this copy only has pytorch_model.bin, which needs PyTorch 2.6 or newer "
+                      "(run: pip install -U torch) or a download that includes model.safetensors")
+    if bad:
+        return None, f"{', '.join(bad)} is incomplete (the download was cut off): download it again"
+    return None, "no weights file (model.safetensors) in the folder"
+
+
+_INFO: dict = {}
+
+
+def _info(model_id: str) -> dict:
+    """{local, problem, size_mb} of a model folder, recalculated only when its files change (not on every request)."""
+    from .fastfs import dir_size_mb, signature
+    p = local_path(model_id)
+    sig = signature(p) if p.exists() else ()
+    hit = _INFO.get(str(p))
+    if hit and hit[0] == sig:
+        return hit[1]
+    if not sig:
+        out = {"local": False, "problem": "", "size_mb": 0.0}
+    elif not (p / "config.json").exists():
+        out = {"local": False, "problem": "config.json is missing: download it again", "size_mb": dir_size_mb(p)}
+    else:
+        w, why = usable_weights(p)
+        out = {"local": w is not None, "problem": why, "size_mb": dir_size_mb(p)}
+    _INFO[str(p)] = (sig, out)
+    return out
+
+
+def weights_problem(model_id: str) -> str:
+    """Why the local copy cannot be used ('' when it can, or when there is no copy)."""
+    return _info(model_id)["problem"]
+
+
+def is_local(model_id: str) -> bool:
+    return _info(model_id)["local"]
+
+
+def local_size_mb(model_id: str) -> float:
+    return _info(model_id)["size_mb"]
+
+
+def folder_size_mb(p: Path) -> float:
+    from .fastfs import dir_size_mb
+    return dir_size_mb(p) if p.exists() else 0.0
+
+
+def hf_cache_path(model_id: str) -> Path | None:
+    """The copy Hugging Face already keeps in its own cache (from an earlier online use), if any."""
+    repo = get(model_id)["repo"]
+    roots = [os.environ.get("HF_HUB_CACHE"),
+             os.path.join(os.environ["HF_HOME"], "hub") if os.environ.get("HF_HOME") else None,
+             os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")]
+    for r in filter(None, roots):
+        snaps = Path(r) / ("models--" + repo.replace("/", "--")) / "snapshots"
+        if snaps.exists():
+            for snap in sorted(snaps.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                if (snap / "config.json").exists() and usable_weights(snap)[0] is not None:
+                    return snap
+    return None
+
+
+def default_for(data_type: str) -> str | None:
+    for mid, m in catalog().items():
+        if data_type in m.get("default_for", []):
+            return mid
+    return None
+
+
+def models_for(data_type: str | None = None) -> list[dict]:
+    out = []
+    for mid, m in catalog().items():
+        if data_type and data_type not in m["data_types"]:
+            continue
+        out.append({"id": mid, **m, "plugin": FAMILY_PLUGIN.get(m["family"]),
+                    "downloaded": is_local(mid), "local_path": str(local_path(mid)) if is_local(mid) else None,
+                    "local_size_mb": local_size_mb(mid) if is_local(mid) else 0.0,
+                    "in_huggingface_cache": hf_cache_path(mid) is not None,
+                    "problem": weights_problem(mid)})
+    return out
+
+
+def resolve(model_id: str, source: str = "auto") -> str:
+    """What to pass to from_pretrained: the local folder, or the Hugging Face id.
+    source: 'local' (must be downloaded), 'online' (always the Hugging Face id), 'auto' (local if present)."""
+    m = get(model_id)
+    if source == "local" or (source == "auto" and is_local(model_id)):
+        if not is_local(model_id):
+            raise FileNotFoundError(f"model '{model_id}' is not in {store_dir()}. Download or import it first "
+                                    "(Models page, or POST /api/v1/models/{id}/download).")
+        return str(local_path(model_id))
+    return m["repo"]
+
+
+def apply(settings, model_id: str | None, source: str = "auto", data_type: str | None = None):
+    """Point the matching plug-in at the chosen model. model_id None/'none' switches that plug-in off.
+    Returns a short description for logs and the model card."""
+    if model_id in (None, "", "none"):
+        plugins = {FAMILY_PLUGIN[get(mid)["family"]] for mid in catalog()
+                   if data_type is None or data_type in get(mid)["data_types"]}
+        for p in plugins:
+            settings.features["enabled"][p] = False
+        return {"id": "none", "ref": None, "source": None, "family": None}
+    m = get(model_id)
+    if source in ("auto", "local"):
+        check_and_prepare(model_id, allow_download=(source == "auto" and auto_settings().get("enabled")
+                                                    and auto_settings().get("on_first_use")
+                                                    and os.environ.get("AIVD_OFFLINE_TEST") != "1"), log=print)
+    ref = resolve(model_id, source)
+    fam = m["family"]
+    if fam == "clip":
+        settings.clip["model_name"] = ref
+    elif fam == "wav2vec2":
+        settings.audio["embedding_model"] = ref
+    elif fam == "gpt2":
+        settings.text["perplexity_model"] = ref
+    settings.features["enabled"][FAMILY_PLUGIN[fam]] = True
+    if ref == str(local_path(model_id)):
+        os.environ["HF_HUB_OFFLINE"] = "1"          # local copy: never touch the internet
+    else:                                           # online: sign in with the token set in configs/model_access.json etc.
+        from . import model_auth
+        model_auth.apply_env(model_id, data_type)
+    return {"id": model_id, "ref": ref, "source": "local" if ref == str(local_path(model_id)) else "online",
+            "family": fam}
+
+
+def check_and_prepare(model_id: str, allow_download: bool = True, log=print) -> str:
+    """Look before downloading. Returns what was done: 'ready' (a complete local copy exists: nothing is
+    downloaded), 'copied' (taken from the Hugging Face cache on this computer), 'downloaded', or 'missing'.
+    An incomplete or unusable copy is repaired: files that are already complete are kept, only the rest is fetched."""
+    if is_local(model_id):
+        log(f"[models] {model_id}: found in {local_path(model_id)} ({folder_size_mb(local_path(model_id))} MB) - using it, nothing to download")
+        return "ready"
+    problem = weights_problem(model_id)
+    if problem:
+        log(f"[models] {model_id}: the local copy cannot be used ({problem})")
+    cached = hf_cache_path(model_id)
+    if cached is not None:
+        log(f"[models] {model_id}: found in the Hugging Face cache on this computer - copying it, no download")
+        try:
+            import_folder(model_id, None, log)
+            return "copied"
+        except Exception as e:  # noqa: BLE001
+            log(f"[models] could not copy it from the cache: {e}")
+    if not allow_download:
+        return "missing"
+    log(f"[models] {model_id}: not on this computer yet - downloading it once (free, open source)...")
+    try:
+        download(model_id, log)
+        return "downloaded"
+    except Exception as e:  # noqa: BLE001
+        log(f"[warning] {model_id} could not be downloaded: {e}")
+        return "missing"
+
+
+def _repo_files(repo: str) -> tuple[list[str], dict]:
+    """Top-level file names of the repository and their sizes (raises when the repository cannot be listed)."""
+    from huggingface_hub import HfApi
+    info = HfApi().model_info(repo, files_metadata=True)
+    sizes = {s.rfilename: (s.size or 0) for s in info.siblings}
+    return [f for f in sizes if "/" not in f], sizes
+
+
+def _wanted(top: list[str]) -> list[str]:
+    """The files the app needs: configs, tokenizer files, and ONE weights file (safetensors preferred)."""
+    small = [f for f in top if f.endswith((".json", ".txt", ".model")) or f.startswith("vocab") or f == "merges.txt"]
+    small = [f for f in small if f not in ("README.md",) and not f.startswith(("flax_", "tf_", "rust_"))]
+    if "model.safetensors" in top:
+        return small + ["model.safetensors"]
+    shards = sorted(f for f in top if f.endswith(".safetensors"))
+    if shards:
+        return small + shards
+    bins = sorted(f for f in top if f.startswith("pytorch_model") and f.endswith(".bin"))
+    return small + bins
+
+
+def _http_fetch(repo: str, filename: str, dest: Path, expected: int, log) -> None:
+    """Plain HTTPS download with resume: the last resort when huggingface_hub's own transfer fails."""
+    import requests
+    endpoint = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    url = f"{endpoint}/{repo}/resolve/main/{filename}"
+    part = dest / (filename + ".part")
+    have = part.stat().st_size if part.exists() else 0
+    headers = {"User-Agent": "aivd-team-phoenix"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if have:
+        headers["Range"] = f"bytes={have}-"
+    with requests.get(url, headers=headers, stream=True, timeout=60, allow_redirects=True) as r:
+        if r.status_code == 416:                               # already complete
+            have = expected
+        else:
+            r.raise_for_status()
+            mode = "ab" if r.status_code == 206 else "wb"
+            last = 0.0
+            with open(part, mode) as f:
+                got = have if mode == "ab" else 0
+                for chunk in r.iter_content(1 << 20):
+                    f.write(chunk)
+                    got += len(chunk)
+                    if expected and time.time() - last > 5:
+                        last = time.time()
+                        log(f"    {filename}: {got / 1e6:.0f} of {expected / 1e6:.0f} MB")
+    part.replace(dest / filename)
+
+
+def _fetch_file(repo: str, filename: str, dest: Path, expected: int, log) -> None:
+    """One file, three ways: huggingface_hub; huggingface_hub without the Xet transfer; plain HTTPS with resume."""
+    from huggingface_hub import hf_hub_download
+    errors = []
+    for attempt in ("hub", "hub-no-xet", "http"):
+        try:
+            if attempt == "hub":
+                hf_hub_download(repo_id=repo, filename=filename, local_dir=str(dest))
+            elif attempt == "hub-no-xet":
+                os.environ["HF_HUB_DISABLE_XET"] = "1"
+                os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
+                try:
+                    from huggingface_hub import constants as c
+                    c.HF_HUB_DISABLE_XET = True
+                except Exception:  # noqa: BLE001
+                    pass
+                log(f"    retrying {filename} without the Xet accelerator ...")
+                hf_hub_download(repo_id=repo, filename=filename, local_dir=str(dest), force_download=True)
+            else:
+                log(f"    retrying {filename} with a plain HTTPS download (resumes if cut) ...")
+                _http_fetch(repo, filename, dest, expected, log)
+            if expected and (dest / filename).exists() and (dest / filename).stat().st_size != expected:
+                raise IOError(f"{filename} has {(dest / filename).stat().st_size} bytes, expected {expected}")
+            return
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{attempt}: {type(e).__name__}: {str(e)[:160]}")
+    raise RuntimeError(f"could not download {filename} from {repo} (tried 3 ways). {' | '.join(errors)}")
+
+
+def download(model_id: str, log=print) -> Path:
+    """Download (or repair) the local copy from Hugging Face: only the files the app needs, one by one, each
+    checked for completeness, with two automatic fallbacks per file."""
+    from . import model_auth
+    m = get(model_id)
+    applied = model_auth.apply_env(model_id, (m.get("data_types") or [None])[0])
+    log("Signing in: " + (f"using the token from {applied['source']}" if applied["signed_in"] else
+                          "no token set (anonymous). If this fails with 401, 403 or 429, set a token: "
+                          "Settings -> Model access, or see docs/AUTHENTICATION.md"))
+    dest = local_path(model_id)
+    dest.mkdir(parents=True, exist_ok=True)
+    log(f"Downloading {m['repo']} (about {m.get('approx_size_mb', '?')} MB) into {dest} ...")
+    if os.environ.get("AIVD_OFFLINE_TEST") == "1":       # automated tests only: no internet, placeholder files
+        (dest / "config.json").write_text("{}")
+        (dest / "model.safetensors").write_bytes(b"")
+        log(f"[ok] {model_id} ready (offline test placeholder)")
+        return dest
+    try:
+        top, sizes = _repo_files(m["repo"])
+    except Exception as e:  # noqa: BLE001  - the repository itself could not be read
+        raise RuntimeError(model_auth.explain_error(e, model_id)) from None
+    files = _wanted(top)
+    if not any(f.endswith((".safetensors", ".bin")) for f in files):
+        raise RuntimeError(f"{m['repo']} has no weights file on its main branch. Choose another model or import a folder.")
+    fmt = "safetensors" if any(f.endswith(".safetensors") for f in files) else "pytorch .bin"
+    if fmt == "pytorch .bin" and not _torch_allows_bin():
+        raise RuntimeError(f"{m['repo']} only has pytorch_model.bin and your PyTorch is older than 2.6, which cannot load it. "
+                           "Fix: pip install -U torch   (or choose a model that has model.safetensors).")
+    for k, name in enumerate(files, 1):
+        target = dest / name
+        want = sizes.get(name, 0)
+        if target.exists() and (not want or target.stat().st_size == want) and \
+                (not name.endswith(".safetensors") or _safetensors_ok(str(target), target.stat().st_size, target.stat().st_mtime)):
+            continue                                                   # already complete: not fetched again
+        log(f"  [{k}/{len(files)}] {name} ({want / 1e6:.1f} MB)" if want > 1e6 else f"  [{k}/{len(files)}] {name}")
+        try:
+            _fetch_file(m["repo"], name, dest, want, log)
+        except RuntimeError as e:
+            raise RuntimeError(
+                f"{e}\nThe repository {m['repo']} exists, so this is not a wrong name: something between this computer and "
+                "Hugging Face is cutting the big-file download (antivirus or firewall that inspects HTTPS, VPN, proxy, or a "
+                "slow connection). Try: another network (for example a phone hotspot), pause the antivirus for a minute, "
+                "or download the model folder on another computer and use 'Import a folder' on the Pretrained models page."
+            ) from None
+    if not is_local(model_id):
+        raise RuntimeError(f"{m['repo']} was downloaded but is not usable: {weights_problem(model_id) or 'no weights'}.")
+    shutil.rmtree(dest / ".cache", ignore_errors=True)
+    log(f"[ok] {model_id} ready ({folder_size_mb(dest)} MB, {fmt})")
+    return dest
+
+
+def auto_settings() -> dict:
+    """configs/models.json -> auto_download: which models are fetched automatically and when."""
+    d = {"enabled": True, "on_server_start": True, "on_first_use": True, "models": "defaults"}
+    d.update(_raw().get("auto_download", {}))
+    return d
+
+
+def auto_models() -> list[str]:
+    """Ids of the models that should be on this computer: the defaults of every data type (the free models
+    named in the lectures: CLIP, wav2vec 2.0, GPT-2) or the list in configs/models.json."""
+    cfg = auto_settings()
+    if isinstance(cfg["models"], list):
+        return [m for m in cfg["models"] if m in catalog()]
+    out = []
+    for mid, m in catalog().items():
+        if m.get("default_for") and mid not in out:
+            out.append(mid)
+    return out
+
+
+def missing_auto_models() -> list[str]:
+    return [m for m in auto_models() if not is_local(m)]
+
+
+def check(model_id: str) -> dict:
+    """Look at one model without changing anything: is there a complete local copy (the same thing as 'works
+    offline'), is a copy in the Hugging Face cache, what is wrong with a broken copy, and what happens next."""
+    m = get(model_id)
+    p = local_path(model_id)
+    ok = is_local(model_id)
+    problem = weights_problem(model_id)
+    cached = hf_cache_path(model_id)
+    weights = usable_weights(p)[0] if p.exists() else None
+    if ok:
+        action, msg = "use_local", "A complete local copy is on this computer. It is used as it is: nothing is downloaded and no internet is needed."
+    elif cached is not None:
+        action, msg = "copy_cache", "A copy exists in the Hugging Face cache on this computer. It is copied into the app's model store (no internet needed)."
+    elif problem:
+        action, msg = "repair", f"The local copy cannot be used: {problem}. Only the missing or broken files are downloaded again."
+    else:
+        action, msg = "download", "There is no local copy yet. It is downloaded once (about %s MB) and kept for offline use." % m.get("approx_size_mb", "?")
+    return {"id": model_id, "label": m.get("label"), "local": ok, "offline_ready": ok, "path": str(p) if ok else None,
+            "size_mb": folder_size_mb(p) if ok else 0.0, "weights_file": weights.name if weights else None,
+            "problem": problem, "in_huggingface_cache": cached is not None, "action": action, "message": msg,
+            "approx_size_mb": m.get("approx_size_mb")}
+
+
+def ensure_local(model_id: str, log=print) -> bool:
+    """Make sure a local copy exists: copy it from the Hugging Face cache if it is there, else download it.
+    Returns True when a local copy exists afterwards. Never raises (the caller can still go online)."""
+    check_and_prepare(model_id, True, log)
+    return is_local(model_id)
+
+
+def import_folder(model_id: str, folder: str | None = None, log=print) -> Path:
+    """Copy a model folder that is already on this computer (config.json + weights) into the store.
+    Without a folder, the copy in the Hugging Face cache is used (from an earlier online use)."""
+    if not folder:
+        cached = hf_cache_path(model_id)
+        if cached is None:
+            raise FileNotFoundError(f"{model_id} is not in the Hugging Face cache - give a folder or download it")
+        folder = str(cached)
+    src = Path(folder).expanduser()
+    if not (src / "config.json").exists():
+        raise FileNotFoundError(f"{src} has no config.json - point to the folder that holds the model files")
+    dest = local_path(model_id)
+    if dest.exists():
+        shutil.rmtree(dest)
+    log(f"Copying {src} -> {dest} ...")
+    shutil.copytree(src, dest, ignore=shutil.ignore_patterns(".git", ".cache", "*.msgpack", "*.h5", "*.ot"))
+    if not is_local(model_id):
+        raise RuntimeError(f"{src}: {weights_problem(model_id) or 'no weights (model.safetensors)'}")
+    log(f"[ok] {model_id} imported ({folder_size_mb(dest)} MB)")
+    return dest
+
+
+def remove_local(model_id: str) -> bool:
+    p = local_path(model_id)
+    if p.exists():
+        shutil.rmtree(p)
+        return True
+    return False
+
+
+def add_custom(model_id: str, entry: dict):
+    """Add a model to configs/models.json (for example another CLIP checkpoint on Hugging Face)."""
+    raw = _raw()
+    raw["models"][model_id] = entry
+    with open(CATALOG_FILE, "w", encoding="utf-8") as f:
+        json.dump(raw, f, indent=2)
+
+
+def remove_custom(model_id: str):
+    raw = _raw()
+    raw["models"].pop(model_id, None)
+    with open(CATALOG_FILE, "w", encoding="utf-8") as f:
+        json.dump(raw, f, indent=2)

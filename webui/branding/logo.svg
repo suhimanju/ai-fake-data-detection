@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Team Phoenix logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a1236"/><stop offset=".55" stop-color="#7a1f3d"/><stop offset="1" stop-color="#e8590c"/></linearGradient>
+    <linearGradient id="wl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff8a3d"/><stop offset=".6" stop-color="#ffc247"/><stop offset="1" stop-color="#fff3c4"/></linearGradient>
+    <linearGradient id="wr" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff5e62"/><stop offset=".6" stop-color="#ff9a44"/><stop offset="1" stop-color="#ffe29a"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".62" r=".5"><stop offset="0" stop-color="#ffb347" stop-opacity=".55"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+    <clipPath id="r"><rect width="256" height="256" rx="58"/></clipPath>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#bg)"/>
+  <g clip-path="url(#r)">
+    <rect width="256" height="256" fill="url(#glow)"/>
+    <!-- faint scan grid: the detection idea -->
+    <g stroke="#fff" stroke-opacity=".06" stroke-width="2"><path d="M0 64H256M0 128H256M0 192H256M64 0V256M128 0V256M192 0V256"/></g>
+  </g>
+  <!-- two swept wings, three feathers each -->
+  <g>
+    <path d="M124 206C84 196 44 160 36 98c16 18 34 28 54 34-12-22-14-44-6-66 12 28 28 44 48 54z" fill="url(#wl)"/>
+    <path d="M124 206C104 190 82 172 70 150c14 8 28 12 42 12-16-12-24-26-26-40 10 12 22 20 38 24z" fill="#7a1f3d" fill-opacity=".35"/>
+    <path d="M132 206c40-10 80-46 88-108-16 18-34 28-54 34 12-22 14-44 6-66-12 28-28 44-48 54z" fill="url(#wr)"/>
+    <path d="M132 206c20-16 42-34 54-56-14 8-28 12-42 12 16-12 24-26 26-40-10 12-22 20-38 24z" fill="#7a1f3d" fill-opacity=".35"/>
+  </g>
+  <!-- the scanning eye at the heart of the bird -->
+  <ellipse cx="128" cy="132" rx="36" ry="24" fill="#1d0b26" stroke="#fff3c4" stroke-width="5"/>
+  <circle cx="128" cy="132" r="14" fill="none" stroke="#ffc247" stroke-width="4"/>
+  <circle cx="128" cy="132" r="6" fill="#fff3c4"/>
+  <circle cx="133" cy="127" r="2.4" fill="#1d0b26"/>
+  <!-- crest flame above the eye -->
+  <path d="M128 40c-9 14-14 22-6 36 2-9 8-14 12-18 8 10 6 20-2 30 14-4 22-16 18-30-3-8-12-12-22-18z" fill="#fff3c4"/>
+  <!-- corner brackets: a viewfinder -->
+  <g fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M34 62V44a10 10 0 0 1 10-10h18"/><path d="M222 62V44a10 10 0 0 0-10-10h-18"/><path d="M34 194v18a10 10 0 0 0 10 10h18"/><path d="M222 194v18a10 10 0 0 1-10 10h-18"/></g>
+</svg>

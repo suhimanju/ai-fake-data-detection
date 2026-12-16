@@ -1,0 +1,26 @@
+{
+  "_help": "How the app signs in to the place that hosts the pretrained models (Hugging Face). Needed when a download says 'unauthenticated', 401, 403 or 'rate limit'. You can set a token in THREE ways; the first one found wins: (1) an environment variable (best for servers and Docker), (2) the app: Settings -> Model access (saved in secrets/model_tokens.json on this computer, never in this file), (3) a 'token' typed into this file (simplest on a personal laptop, but do not share or commit this file). Create a free token at https://huggingface.co/settings/tokens (type 'Read'). Some models are 'gated': open the model page once while signed in and accept the licence.",
+  "endpoint": "",
+  "_endpoint": "Leave empty for https://huggingface.co. Set to a mirror or a company proxy of Hugging Face, for example https://hf-mirror.example.com",
+  "proxy": "",
+  "_proxy": "Optional web proxy used for model downloads, for example http://proxy.mycompany.com:8080. Empty = use the computer's normal settings.",
+  "timeout_seconds": 30,
+  "_timeout_seconds": "A download that cannot connect gives up after this many seconds with a clear message, instead of hanging.",
+
+  "default": {
+    "_help": "Used for every model that has no more specific entry below.",
+    "token_env": "HF_TOKEN",
+    "token": ""
+  },
+  "by_data_type": {
+    "_help": "Optional: a different token per kind of data (video, image, audio, text). Leave blank to use the default.",
+    "video": {"token_env": "", "token": ""},
+    "image": {"token_env": "", "token": ""},
+    "audio": {"token_env": "", "token": ""},
+    "text":  {"token_env": "", "token": ""}
+  },
+  "by_model": {
+    "_help": "Optional: a token for one model only. The key is the model id from configs/models.json, for example \"clip-vit-large-patch14\".",
+    "example-model-id": {"token_env": "", "token": ""}
+  }
+}

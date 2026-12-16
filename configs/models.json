@@ -1,0 +1,89 @@
+{
+  "_help": "Catalogue of the pretrained (open-source) models the app can use. Each one helps one or more data types. 'repo' is the Hugging Face model id used when the model is downloaded from the internet. A downloaded or imported copy is kept in store_dir/<id> and can be used offline. Add your own entry here, or with POST /api/v1/models (see docs/API.md). Set default_for to the data types that should use the model when nothing is chosen.",
+  "store_dir": "model_store",
+  "models": {
+    "clip-vit-base-patch32": {
+      "label": "CLIP ViT-B/32 (OpenAI) - visual fingerprint",
+      "family": "clip",
+      "repo": "openai/clip-vit-base-patch32",
+      "data_types": [
+        "video",
+        "image"
+      ],
+      "default_for": [
+        "video",
+        "image"
+      ],
+      "approx_size_mb": 605,
+      "lecture": "Unit 3: transfer learning, Vision Transformer; Lab 5: CLIP"
+    },
+    "clip-vit-base-patch16": {
+      "label": "CLIP ViT-B/16 (OpenAI) - finer patches, slower",
+      "family": "clip",
+      "repo": "openai/clip-vit-base-patch16",
+      "data_types": [
+        "video",
+        "image"
+      ],
+      "default_for": [],
+      "approx_size_mb": 600,
+      "lecture": "Unit 3: Vision Transformer"
+    },
+    "clip-vit-large-patch14": {
+      "label": "CLIP ViT-L/14 (OpenAI) - most accurate, much slower on a laptop",
+      "family": "clip",
+      "repo": "openai/clip-vit-large-patch14",
+      "data_types": [
+        "video",
+        "image"
+      ],
+      "default_for": [],
+      "approx_size_mb": 1710,
+      "lecture": "Unit 3: Vision Transformer"
+    },
+    "wav2vec2-base": {
+      "label": "wav2vec 2.0 base (Meta) - speech fingerprint",
+      "family": "wav2vec2",
+      "repo": "facebook/wav2vec2-base",
+      "data_types": [
+        "audio"
+      ],
+      "default_for": [
+        "audio"
+      ],
+      "approx_size_mb": 380,
+      "lecture": "Unit 3: transfer learning; Lab 6: sequences"
+    },
+    "gpt2": {
+      "label": "GPT-2 small (OpenAI) - text predictability (perplexity)",
+      "family": "gpt2",
+      "repo": "openai-community/gpt2",
+      "data_types": [
+        "text"
+      ],
+      "default_for": [
+        "text"
+      ],
+      "approx_size_mb": 550,
+      "lecture": "Unit 4 Lec 1: generative AI and language models"
+    },
+    "distilgpt2": {
+      "label": "DistilGPT-2 (Hugging Face) - smaller, faster",
+      "family": "gpt2",
+      "repo": "distilbert/distilgpt2",
+      "data_types": [
+        "text"
+      ],
+      "default_for": [],
+      "approx_size_mb": 350,
+      "lecture": "Unit 4 Lec 1: generative AI and language models"
+    }
+  },
+  "auto_download": {
+    "_help": "The free models named in the lectures are downloaded once into model_store/ so the app works offline. enabled: switch the automatic download on or off. on_server_start: fetch missing models in the background when the app starts. on_first_use: fetch a model the first time training or predicting needs it. models: 'defaults' (the default model of every data type) or a list of model ids.",
+    "enabled": true,
+    "on_server_start": true,
+    "on_first_use": true,
+    "models": "defaults"
+  }
+}

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Fake Data Detection - Team Phoenix</title>
+  <link rel="icon" type="image/svg+xml" href="/api/v1/branding/logo">
+  <link rel="preload" href="/ui/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/ui/tokens.css">
+  <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+  <!-- login -->
+  <section id="login" class="login hidden">
+    <form class="login-card" id="login-form" autocomplete="on">
+      <div class="brand big"><img class="logo" src="/api/v1/branding/logo" alt="logo"><div><b>AI Fake Data Detection</b><small>Team Phoenix</small></div></div>
+      <p class="muted">Sign in to analyse video, image, audio and text.</p>
+      <label>Username<input name="username" autocomplete="username" required autofocus></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary wide" type="submit">Sign in</button>
+      <div id="sso" class="stack"></div>
+      <p class="error" id="login-error"></p>
+      <p class="small muted" id="reg-link" hidden>No account? <a href="#" >Create one</a></p>
+      <p class="muted small" id="first-run" hidden>No account exists yet. Run the setup script (it asks for the admin
+        password), or: <code>python -m server.manage create-admin</code></p>
+    </form>
+    <form class="login-card hidden" id="reg-form" autocomplete="on">
+      <div class="brand big"><img class="logo" src="/api/v1/branding/logo" alt="logo"><div><b>Create an account</b><small>AI Fake Data Detection · Team Phoenix</small></div></div>
+      <label>Username (or e-mail)<input name="username" autocomplete="username" required minlength="2"></label>
+      <label>Full name<input name="full_name" autocomplete="name"></label>
+      <label>Password (8+ characters, letters and numbers)<input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+      <label>Password again<input name="password2" type="password" autocomplete="new-password" required minlength="8"></label>
+      <button class="btn primary wide" type="submit">Create account</button>
+      <p class="error" id="reg-error"></p>
+      <p class="small muted"><a href="#" id="login-link">Back to sign in</a></p>
+    </form>
+  </section>
+
+  <!-- app shell -->
+  <div id="app" class="shell hidden">
+    <aside class="side">
+      <div class="brand"><img class="logo" src="/api/v1/branding/logo" alt="logo"><div><b>AI Fake Data</b><small>Detection · Team Phoenix</small></div></div>
+      <nav id="nav"></nav>
+      <div class="side-foot">
+        <div class="accents" id="accents" title="Accent colour"></div>
+        <label class="switch small" title="Dark mode"><input type="checkbox" id="theme-toggle"><span></span> Dark mode</label>
+        <a href="/docs" target="_blank" rel="noopener">API docs ↗</a>
+      </div>
+      <div class="resizer" id="side-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the menu" tabindex="0" title="Drag to resize (double-click to reset)"></div>
+    </aside>
+    <main>
+      <header class="top">
+        <h1 id="page-title">Home</h1>
+        <div class="top-right">
+          <a id="busy" class="pill info hidden" href="#/jobs" title="Open the Jobs page"></a>
+          <span id="who"></span>
+          <button class="btn ghost" id="logout">Sign out</button>
+        </div>
+      </header>
+      <div id="page" class="page"></div>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden"><div class="modal-card"><div id="modal-body"></div></div></div>
+  <div id="toasts" class="toasts"></div>
+  <script src="/ui/core/icons.js"></script>
+<script src="/ui/core/tables.js"></script>
+<script src="/ui/core/core.js"></script>
+<script src="/ui/pages/data.js"></script>
+<script src="/ui/pages/home.js"></script>
+<script src="/ui/pages/jobs.js"></script>
+<script src="/ui/pages/train.js"></script>
+<script src="/ui/pages/test.js"></script>
+<script src="/ui/pages/analyse.js"></script>
+<script src="/ui/pages/projects.js"></script>
+<script src="/ui/pages/reports.js"></script>
+<script src="/ui/pages/datasets.js"></script>
+<script src="/ui/pages/models.js"></script>
+<script src="/ui/pages/settings.js"></script>
+<script src="/ui/pages/results.js"></script>
+<script src="/ui/pages/accounts.js"></script>
+<script src="/ui/pages/assets.js"></script>
+<script src="/ui/core/shell.js"></script>
+<script src="/ui/core/main.js"></script>
+  <script src="/ui/ext/extensions.js" defer></script>
+</body>
+</html>

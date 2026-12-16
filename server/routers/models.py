@@ -1,0 +1,123 @@
+"""
+Pretrained (open-source) models: see which ones each data type can use, download them from the
+internet into model_store/ (to use offline), import a folder you already have, update or delete
+the local copy, or add another Hugging Face model to the catalogue.
+"""
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from aivd import model_auth, model_registry
+
+from .. import jobs, security
+from ..schemas import (CustomModel, DataType, Job, Message, ModelAccessTest, ModelAccessUpdate, ModelImport)
+
+router = APIRouter(prefix="/models", tags=["Pretrained models"])
+
+
+def _one(model_id: str) -> dict:
+    for m in model_registry.models_for():
+        if m["id"] == model_id:
+            return m
+    raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown model '{model_id}'")
+
+
+@router.get("", summary="Pretrained models in the catalogue, optionally for one data type")
+def list_models(data_type: DataType | None = None, user=Depends(security.current_user)):
+    return {"store_folder": str(model_registry.store_dir()),
+            "default": {d: model_registry.default_for(d) for d in ("video", "image", "audio", "text")},
+            "models": model_registry.models_for(data_type),
+            "auto": {**{k: v for k, v in model_registry.auto_settings().items() if not k.startswith("_")},
+                     "models": model_registry.auto_models(), "missing": model_registry.missing_auto_models()}}
+
+
+@router.get("/access", summary="Model access: how the app signs in to Hugging Face (no token is ever returned)")
+def access_status(user=Depends(security.admin_user)):
+    """Shows, for every kind of data, whether a token is set and where it comes from (an environment variable,
+    this app, or configs/model_access.json), plus the endpoint, proxy and time-out. Tokens are shown masked."""
+    return model_auth.status()
+
+
+@router.put("/access", summary="Save model access settings and tokens")
+def access_update(body: ModelAccessUpdate, user=Depends(security.admin_user)):
+    """tokens: {"default": "hf_...", "video": "", ...} - an empty string removes a saved token. Tokens are kept in
+    secrets/model_tokens.json on the server computer (not in configs/). token_env: {"default": "MY_ENV_NAME"}."""
+    try:
+        model_auth.update(body.endpoint, body.proxy, body.timeout_seconds, body.tokens, body.token_env)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
+    return model_auth.status()
+
+
+@router.post("/access/test", summary="Test the sign-in: who am I on Hugging Face, and can I reach this model?")
+def access_test(body: ModelAccessTest | None = None, user=Depends(security.admin_user)):
+    body = body or ModelAccessTest()
+    if body.model_id:
+        _one(body.model_id)
+    return model_auth.test(body.model_id, body.data_type)
+
+
+@router.get("/{model_id}", summary="One pretrained model")
+def get_model(model_id: str, user=Depends(security.current_user)):
+    return _one(model_id)
+
+
+@router.post("/auto-download", response_model=Job, status_code=202,
+             summary="Download every recommended free model that is missing (CLIP, wav2vec 2.0, GPT-2) in one job")
+def auto_download(user=Depends(security.admin_user)):
+    missing = model_registry.missing_auto_models()
+    if not missing:
+        raise HTTPException(status.HTTP_409_CONFLICT, "all recommended models are already on this computer")
+    return jobs.start("model_download", ["-m", "tools.model_tool", "auto"], {"model_id": "all recommended", "models": missing},
+                      user["username"])
+
+
+@router.get("/{model_id}/check", summary="Is there a complete local copy (= works offline)? What would happen next?")
+def check_model(model_id: str, user=Depends(security.current_user)):
+    _one(model_id)
+    return model_registry.check(model_id)
+
+
+@router.post("/{model_id}/download", response_model=Job, status_code=202,
+             summary="Download or update the local copy from Hugging Face (background job)")
+def download(model_id: str, force: bool = False, user=Depends(security.admin_user)):
+    """Without force, a complete local copy (or one in the Hugging Face cache) is used and nothing is downloaded."""
+    _one(model_id)
+    return jobs.start("model_download", ["-m", "tools.model_tool", "download", model_id, *(["--force"] if force else [])],
+                      {"model_id": model_id}, user["username"])
+
+
+@router.post("/{model_id}/import", response_model=Job, status_code=202,
+             summary="Copy a model folder from this computer, or from the Hugging Face cache (background job)")
+def import_model(model_id: str, body: ModelImport | None = None, user=Depends(security.admin_user)):
+    _one(model_id)
+    args = ["-m", "tools.model_tool", "import", model_id] + ([body.folder] if body and body.folder else [])
+    return jobs.start("model_import", args, {"model_id": model_id, "folder": body.folder if body else None},
+                      user["username"])
+
+
+@router.delete("/{model_id}/local", response_model=Message, summary="Delete the local copy (the catalogue entry stays)")
+def delete_local(model_id: str, user=Depends(security.admin_user)):
+    _one(model_id)
+    gone = model_registry.remove_local(model_id)
+    return {"message": "local copy deleted" if gone else "there was no local copy"}
+
+
+@router.post("", status_code=201, summary="Add another Hugging Face model to the catalogue")
+def add_model(body: CustomModel, user=Depends(security.admin_user)):
+    if body.id in model_registry.catalog():
+        raise HTTPException(status.HTTP_409_CONFLICT, "a model with this id already exists")
+    entry = body.model_dump(exclude={"id"})
+    entry["default_for"] = []
+    entry["custom"] = True
+    model_registry.add_custom(body.id, entry)
+    return _one(body.id)
+
+
+@router.delete("/{model_id}", response_model=Message, summary="Remove a model you added from the catalogue")
+def remove_model(model_id: str, user=Depends(security.admin_user)):
+    m = _one(model_id)
+    if not m.get("custom"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "only models added through the API can be removed; "
+                            "built-in ones can be edited in configs/models.json")
+    model_registry.remove_local(model_id)
+    model_registry.remove_custom(model_id)
+    return {"message": f"{model_id} removed"}

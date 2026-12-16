@@ -1,0 +1,139 @@
+{
+  "_about": "Main settings for AI Fake Data Detection App - Team Phoenix. Edit values here instead of changing code. Keys starting with _ are notes.",
+  "paths": {
+    "raw_dir": "data/raw",
+    "train_dir": "data/train",
+    "test_dir": "data/test",
+    "sample_dir": "data/sample",
+    "manifest_dir": "data/manifests",
+    "models_dir": "models",
+    "output_dir": "outputs"
+  },
+  "sampling": {
+    "_help": "How many frames are read from each video. More frames = steadier but slower.",
+    "frames_per_video": 16,
+    "skip_start_fraction": 0.03,
+    "skip_end_fraction": 0.03,
+    "analysis_max_side": 512
+  },
+  "features": {
+    "_help": "Feature plug-ins to run. Each name is a file in aivd/features/ and declares which data types it supports. Set false to switch one off; add a new file to add a feature.",
+    "enabled": {
+      "metadata": true,
+      "image_metadata": true,
+      "appearance": true,
+      "frequency": true,
+      "upsampling_npr": true,
+      "noise": true,
+      "noise_temporal": true,
+      "temporal": true,
+      "clip_embedding": true,
+      "audio_spectral": true,
+      "text_style": true,
+      "text_perplexity": true,
+      "audio_embedding": true
+    },
+    "exclude_from_model": []
+  },
+  "clip": {
+    "model_name": "openai/clip-vit-base-patch32",
+    "batch_size": 16
+  },
+  "models": {
+    "_help": "Candidate algorithms. Training cross-validates every candidate and keeps the best per branch (lowest log loss). min_files_per_class: below this many real or fake files the training is skipped (sample set) or stops with instructions (training set). With 1 of a class there is no cross-validation (test run only).",
+    "forensic_candidates": [
+      "random_forest",
+      "logistic_regression",
+      "decision_tree",
+      "mlp"
+    ],
+    "embedding_candidates": [
+      "logistic_regression",
+      "mlp"
+    ],
+    "selection_metric": "log_loss",
+    "cv_folds": 5,
+    "min_files_per_class": 1,
+    "random_seed": 42
+  },
+  "verdict": {
+    "real_below": 0.35,
+    "ai_above": 0.65,
+    "prob_floor": 0.02,
+    "prob_ceil": 0.98
+  },
+  "evaluation": {
+    "threshold_table": [
+      0.3,
+      0.35,
+      0.4,
+      0.5,
+      0.6,
+      0.65,
+      0.7
+    ],
+    "kmeans_clusters": 2
+  },
+  "robustness": {
+    "_help": "Used by robustness_check.py: re-scores videos after common attacker/platform transformations (lecture Lab 4 and Lab 7).",
+    "n_videos": 30,
+    "transforms": [
+      {
+        "name": "jpeg_q60",
+        "type": "jpeg",
+        "quality": 60
+      },
+      {
+        "name": "downscale_half",
+        "type": "resize",
+        "scale": 0.5
+      },
+      {
+        "name": "upscale_2x",
+        "type": "resize",
+        "scale": 2.0
+      },
+      {
+        "name": "gaussian_noise",
+        "type": "noise",
+        "sigma": 4
+      }
+    ]
+  },
+  "modalities": {
+    "_help": "Data types the app handles. Each one is trained separately on its own labelled data.",
+    "enabled": [
+      "video",
+      "image",
+      "audio",
+      "text"
+    ],
+    "default": "video"
+  },
+  "audio": {
+    "max_seconds": 60,
+    "embedding_model": "facebook/wav2vec2-base"
+  },
+  "text": {
+    "perplexity_model": "gpt2",
+    "max_tokens": 512
+  },
+  "report": {
+    "_help": "Word report written automatically after predictions.csv.",
+    "enabled": true,
+    "detail_items": "all",
+    "heatmaps": true,
+    "heatmap_frames": 3,
+    "heatmap_files": 20,
+    "heatmap_grid": 7,
+    "heatmap_grid_others": 5,
+    "snapshot_dpi": 110,
+    "evidence_workers": "auto",
+    "evidence_cache": true,
+    "evidence_cache_max": 3000,
+    "title": "AI Fake Data Detection App - Team Phoenix",
+    "team": "Team Phoenix",
+    "detail_items_max": 50,
+    "_detail_items_max": "With detail_items 'all', findings with evidence pictures are written for at most this many files (the highest probabilities); the prediction table always lists every file."
+  }
+}

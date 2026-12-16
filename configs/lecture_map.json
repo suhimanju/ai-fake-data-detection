@@ -1,0 +1,41 @@
+{
+  "_about": "Links between what the app does and the AI/ML for Cybersecurity lectures. Used by the Word report. Edit freely.",
+  "feature_groups": {
+    "File property": {"lecture": "Unit 1 Lec 2: Concept learning (inductive bias, shortcut risk)", "why": "Easy-to-change properties can become shortcuts; we test the model without them."},
+    "Appearance": {"lecture": "Unit 3: CNNs learn edges and textures", "why": "Hand-crafted versions of the low-level cues CNN filters respond to."},
+    "Colour": {"lecture": "Unit 3: CNNs learn edges and textures", "why": "Generators often over-saturate or over-smooth colour."},
+    "Frequency": {"lecture": "Unit 3 Lab 7: Deepfake detection", "why": "Generated content loses or distorts fine detail, visible in the frequency spectrum."},
+    "Generator fingerprint": {"lecture": "Unit 3 Lab 7: NPR up-sampling fingerprint", "why": "Up-sampling layers in generators leave pixel-neighbour patterns."},
+    "Noise": {"lecture": "Unit 3 Lab 4: Adversarial noise", "why": "Real sensors add random noise; synthetic content is often too clean."},
+    "Temporal consistency": {"lecture": "Unit 3: RNNs and sequences (order matters)", "why": "Real footage changes naturally from frame to frame."},
+    "Motion": {"lecture": "Unit 3: RNNs and sequences (order matters)", "why": "Generated textures morph instead of moving."},
+    "Compression": {"lecture": "Unit 3 Lab 7: JPEG evasion", "why": "Compression traces differ between camera and generator pipelines."},
+    "Image provenance": {"lecture": "Unit 3 Lab 7: content credentials (C2PA)", "why": "Camera EXIF or AI-tool tags in the file are direct provenance clues."},
+    "Audio spectrum": {"lecture": "Unit 4 Lec 1: Generative AI (synthetic speech)", "why": "Vocoders leave band limits and unnaturally flat spectra."},
+    "Audio rhythm": {"lecture": "Unit 4 Lec 1: Generative AI (synthetic speech)", "why": "Synthetic speech has unusually regular pauses and energy."},
+    "Writing style": {"lecture": "Unit 4 Lec 1-2: LLMs and prompting", "why": "LLM text is more uniform in sentence length and vocabulary."},
+    "Language model": {"lecture": "Unit 3 deck: Transformers and LLMs (next-word prediction)", "why": "LLM text is highly predictable to another language model (low perplexity)."}
+  },
+  "algorithms": {
+    "random_forest": "Unit 1 Lec 4: Random Forests (bagging, random feature subsets, OOB error)",
+    "decision_tree": "Unit 1 Lec 3: Decision Trees (entropy, information gain, overfitting)",
+    "logistic_regression": "Unit 2 Lec 1: Logistic Regression (sigmoid, cross-entropy, thresholds)",
+    "mlp": "Unit 2 Lec 2: Artificial Neural Networks (MLP, ReLU, back-propagation)",
+    "gradient_boosting": "Unit 1 Lec 4 extension: boosting vs bagging"
+  },
+  "methods": {
+    "Cross-validation": "Unit 1 Lec 9: k-fold cross-validation, bias-variance",
+    "Feature scaling": "Unit 1 Lec 9: standardisation",
+    "Regularisation": "Unit 1 Lec 9: L1/L2 regularisation",
+    "Evaluation metrics": "Unit 1 Lec 5: confusion matrix, precision, recall, specificity, F1, ROC, AUC",
+    "Threshold choice": "Unit 2 Lec 1: thresholds and ROC",
+    "Log loss": "Unit 2 Lec 1: cross-entropy cost",
+    "Transfer learning": "Unit 3 deck: transfer learning by feature extraction",
+    "CLIP fingerprint": "Unit 3 Lab 5: CLIP image encoder",
+    "Clustering view": "Unit 2 Lec 3: K-Means",
+    "SHAP explanations": "Unit 2 course outcome: SHAP/LIME explainability",
+    "Occlusion heatmap": "Unit 3 Lab 3 and CNN limitations: where the model looks (Grad-CAM style)",
+    "Robustness check": "Unit 3 Labs 4 and 7: adversarial noise and detector evasion",
+    "Threat context": "Unit 4 Lec 1: Generative AI (GANs, diffusion, LLMs)"
+  }
+}
