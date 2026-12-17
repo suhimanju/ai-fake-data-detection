@@ -50,9 +50,6 @@ attachBrowse($("#model"), { marker: "config.json", badge: "model", onPick: (path
 
 
 ## Layout kit (`webui/layout.css`)
-Boxes adapt to their own width, not the window's, so a result panel in the right half of a page re-flows correctly at any screen size, zoom or menu width.
-- `.grid.g2 / g3 / g4` become 1, 2, 3 or 4 columns by the width of the page or panel that holds them (container queries). Nothing to change in a page.
-- `.insp` (evidence inspector) and `.page-in` (every page) are the containers. Add class `rx` to any other box that should do the same for its children.
-- `.auto-grid` with `--min: 220px`: as many columns as fit. `.scroll-x` on a wrapper: a wide table scrolls inside its card. `.fit-text`: long names wrap without widening the box.
-- Under 900 px the side menu becomes a strip at the top (the menu scrolls sideways).
-Keep the numbers in `@container (min-width: ...)` rules the only breakpoints; do not add new window-width media queries for content.
+Loaded after `style.css`. It deliberately touches only: the evidence inspector (`.insp`, a narrow panel that re-flows by its own width with container queries), the picture preview, and the menu strip under 900 px. Page grids (`.g2/.g3/.g4`, wizards, tables) keep the behaviour from `style.css`; do not add global container rules there (they broke page-specific column layouts once).
+Opt-in helpers: `.rx` (make a box a container), `.auto-grid` with `--min`, `.scroll-x` (wide table scrolls inside its card), `.fit-text`.
+Before changing layout CSS, compare every page with and without the change (a screenshot diff at 1900 / 1300 px, light and dark) and look at the phone width (390 px).
