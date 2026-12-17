@@ -60,6 +60,6 @@ function usageOf(d, c) {
 }
 function purposeCell(d, pillOnly) {
   const label = { train: ["Train data", "info"], test: ["Test data", "ok"], untagged: ["Not tagged", "warn"] }[d.purpose || "untagged"];
-  if (pillOnly || !(isAdmin() || d.owner === S.user.username)) return pill(label[0], label[1]);
+  if (pillOnly || !(can("reports.write") && (can("data.all_owners") || d.owner === S.user.username))) return pill(label[0], label[1]);
   return `<select data-tag="${esc(d.id)}" class="mini" aria-label="Tag">${opts([["train", "Train data"], ["test", "Test data"], ...(d.purpose === "untagged" ? [["untagged", "Not tagged"]] : [])], d.purpose)}</select>`;
 }

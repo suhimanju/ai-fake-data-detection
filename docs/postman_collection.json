@@ -581,7 +581,7 @@
       "name": "Users (admin)",
       "item": [
         {
-          "name": "The roles and what each may do",
+          "name": "The roles, what each may do and how many users have it",
           "request": {
             "method": "GET",
             "header": [],
@@ -595,6 +595,153 @@
                 "roles"
               ],
               "variable": [],
+              "query": []
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Create a custom role",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "roles"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"auditor\",\n  \"label\": \"\",\n  \"description\": \"\",\n  \"permissions\": [\n    \"page.dashboard\",\n    \"page.results\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Every permission a role can be given (pages and actions)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/permissions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "permissions"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Change what a role may do (the admin role is locked)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/roles/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "roles",
+                ":name"
+              ],
+              "variable": [
+                {
+                  "key": "name",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"\",\n  \"description\": \"\",\n  \"permissions\": [\n    \"\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a custom role (nobody may still have it)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/roles/:name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "roles",
+                ":name"
+              ],
+              "variable": [
+                {
+                  "key": "name",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Put analyst or viewer back to its default permissions",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/roles/:name/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "roles",
+                ":name",
+                "reset"
+              ],
+              "variable": [
+                {
+                  "key": "name",
+                  "value": ""
+                }
+              ],
               "query": []
             },
             "description": ""
@@ -682,7 +829,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"role\": \"admin\",\n  \"full_name\": \"\",\n  \"active\": false,\n  \"unlock\": false\n}",
+              "raw": "{\n  \"role\": \"\",\n  \"full_name\": \"\",\n  \"active\": false,\n  \"unlock\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -800,6 +947,37 @@
               "variable": [
                 {
                   "key": "username",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "End one session of a user",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/:username/sessions/:session_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":username",
+                "sessions",
+                ":session_id"
+              ],
+              "variable": [
+                {
+                  "key": "username",
+                  "value": ""
+                },
+                {
+                  "key": "session_id",
                   "value": ""
                 }
               ],

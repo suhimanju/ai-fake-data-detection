@@ -84,7 +84,7 @@ def start_prediction(body: PredictionRequest, user=Depends(security.current_user
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "this project has no files yet - upload some first")
         return start_run(projects.unpacked_dir(pid), "project", body.report_formats, user, pid,
                          pre=lambda log: projects.prepare_input(pid, log))
-    if user["role"] != "admin":
+    if "data.all_owners" not in user["permissions"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "only an admin can read a folder on the server computer")
     if not body.folder or not Path(body.folder).expanduser().is_dir():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "give an existing folder")

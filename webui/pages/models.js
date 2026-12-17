@@ -10,19 +10,19 @@ async function pageModels(el, rest) {
     <div class="card" style="margin-top:12px"><div class="spread"><div><b>Recommended free models</b>
       <div class="small muted">${m.auto.models.map((id) => `${esc(id)} ${m.auto.missing.includes(id) ? pill("missing", "warn") : pill("on this computer", "ok")}`).join(" · ")}<br>
       ${m.auto.enabled ? "Missing models are downloaded automatically when the app starts and the first time training needs them." : "Automatic download is switched off (configs/models.json → auto_download)."}</div></div>
-      ${isAdmin() && m.auto.missing.length ? `<button class="btn primary" id="m-auto">Download all recommended (${m.auto.missing.length})</button>` : ""}</div></div>
+      ${can("models.manage") && m.auto.missing.length ? `<button class="btn primary" id="m-auto">Download all recommended (${m.auto.missing.length})</button>` : ""}</div></div>
     <div class="grid g2" style="margin-top:12px">${m.models.map((x) => `<div class="card"><div class="spread"><b>${esc(x.label)}</b>
         ${x.problem ? pill("needs repair", "bad") + `<div class="small" style="color:var(--bad)">${esc(x.problem)}</div>` : ""}${x.local_dir ? pill("your folder · offline", "ok") : x.downloaded ? pill("local copy · offline", "ok") : x.in_huggingface_cache ? pill("in Hugging Face cache", "info") : pill("online only")}</div>
       <div class="muted small" style="margin:6px 0">${esc(x.id)} · ${x.local_dir ? `<code title="used where it is">${esc(x.local_dir)}</code>` : `<code>${esc(x.repo)}</code>`} · ~${x.approx_size_mb || Math.round(x.local_size_mb) || "?"} MB · for ${x.data_types.join(", ")}
         ${Object.entries(m.default).filter(([, v]) => v === x.id).map(([k]) => pill("default for " + k, "accent")).join(" ")}</div>
       <div class="muted small">${esc(x.lecture || "")}</div>${x.used_by && x.used_by.length ? `<div class="small">${pill("used by trained " + x.used_by.join(", "), "info")}</div>` : ""}
-      ${isAdmin() ? `<div class="row" style="margin-top:10px">${x.repo ? `<button class="btn sm primary" data-dl="${x.id}">${x.downloaded ? "Update from internet" : "Download"}</button>` : ""}
+      ${can("models.manage") ? `<div class="row" style="margin-top:10px">${x.repo ? `<button class="btn sm primary" data-dl="${x.id}">${x.downloaded ? "Update from internet" : "Download"}</button>` : ""}
         ${x.in_huggingface_cache && !x.downloaded ? `<button class="btn sm" data-cache="${x.id}">Copy from cache</button>` : ""}
         ${x.local_dir ? "" : `<button class="btn sm" data-imp="${x.id}">Import a folder…</button>`}
         ${(x.downloaded || x.in_huggingface_cache) && !x.local_dir ? `<button class="btn sm danger" data-del="${x.id}">Delete downloaded copy</button>` : ""}
         ${x.custom ? `<button class="btn sm danger" data-rmm="${x.id}">Remove</button>` : ""}</div>` : ""}</div>`).join("")}</div>
     <div class="card" id="m-job-card" style="margin-top:12px"><h2>Model jobs</h2><div id="m-job" class="muted small">Downloads and imports run in the background; follow them here.</div></div>
-    ${isAdmin() ? `<div class="card" style="margin-top:12px"><div class="spread"><div><h2>Use a model that is already on this computer</h2>
+    ${can("models.manage") ? `<div class="card" style="margin-top:12px"><div class="spread"><div><h2>Use a model that is already on this computer</h2>
       <div class="muted small">Point to a folder you downloaded (it holds config.json and model.safetensors), or to a folder that contains several. The model is added to the list and works offline. The folder is used where it is: nothing is copied, changed or deleted.</div></div>
       <button class="btn primary" id="lm-open">Add local model…</button></div></div>
     <div class="card" style="margin-top:12px"><h2>Add another Hugging Face model</h2><div class="field-row">
@@ -49,7 +49,7 @@ async function pageModels(el, rest) {
       (mm) => $("#md-ok", mm).onclick = guard(async () => { const r = await api(`/models/${x.id}/local?force=true${$("#md-cache", mm) && $("#md-cache", mm).checked ? "&include_cache=true" : ""}`, { method: "DELETE" });
         closeModal(); toast(r.message, "ok"); route(); })); });
   $$("[data-rmm]", el).forEach((b) => b.onclick = guard(async () => { await api(`/models/${b.dataset.rmm}`, { method: "DELETE" }); route(); }));
-  if (isAdmin()) $("#lm-open").onclick = () => modal(`<h2>Add a model from this computer</h2>
+  if (can("models.manage")) $("#lm-open").onclick = () => modal(`<h2>Add a model from this computer</h2>
       <p class="muted small">Browse to the folder that holds the model (it has config.json and model.safetensors), or to a folder that contains several. It is read on the computer that runs the app (in Docker: a mounted folder).</p>
       <div class="row"><input id="lm-f" class="grow" placeholder="Click Browse, or type a path"><button class="btn sm" id="lm-scan">Check</button></div>
       <div id="lm-found" style="margin-top:10px"></div>
@@ -78,7 +78,7 @@ async function pageModels(el, rest) {
           family: $("#lm-fam", m).value, mode: $("#lm-copy", m).checked ? "copy" : "link", default: $("#lm-def", m).checked } });
         closeModal(); toast("Model added to the list", "ok"); route(); });
     });
-  if (isAdmin()) $("#c-add").onclick = guard(async () => {
+  if (can("models.manage")) $("#c-add").onclick = guard(async () => {
     const fam = $("#c-fam").value; const types = { clip: ["video", "image"], wav2vec2: ["audio"], gpt2: ["text"] }[fam];
     await api("/models", { method: "POST", body: { id: $("#c-id").value, repo: $("#c-repo").value, family: fam, label: $("#c-label").value || $("#c-id").value, data_types: types } });
     toast("Model added", "ok"); route(); });

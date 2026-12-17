@@ -5,7 +5,7 @@
 async function pageDatasets(el, rest) {
   if (rest[0]) return pageDataset(el, rest[0]);
   const list = await api("/datasets");
-  el.innerHTML = `<div class="spread"><p class="muted small" style="margin:0">A dataset is a named set of files, tagged as <b>train</b> data (to train a detector) or <b>test</b> data (to check files). Each page only offers the right ones.</p><div class="row">${isAdmin() ? `<button class="btn" id="d-kg">Download from Kaggle</button>` : ""}<button class="btn primary" id="d-new">+ New dataset</button></div></div>
+  el.innerHTML = `<div class="spread"><p class="muted small" style="margin:0">A dataset is a named set of files, tagged as <b>train</b> data (to train a detector) or <b>test</b> data (to check files). Each page only offers the right ones.</p><div class="row">${can("datasets.import") ? `<button class="btn" id="d-kg">Download from Kaggle</button>` : ""}${can("datasets.write") ? `<button class="btn primary" id="d-new">+ New dataset</button>` : ""}</div></div>
     <div class="card" style="margin-top:12px"><div class="tbl-wrap"><table><tr><th>Name</th><th>Use</th><th>Type</th><th class="num">Files</th><th>Labels</th><th>Updated</th><th>Owner</th></tr>
     ${list.map((d) => `<tr><td><a href="#/datasets/${esc(d.id)}"><b>${esc(d.name)}</b></a><div class="muted small">${esc(d.id)}</div></td><td>${purposeCell(d)}</td><td>${esc(d.data_type)}</td><td class="num">${d.n_files}</td>
       <td class="small" data-sort="${Object.values(d.counts || {}).reduce((a, c) => a + c.real + c.fake + c.unlabelled, 0)}">${Object.entries(d.counts || {}).map(([m, c]) => `${esc(m)}: ${pill(c.real + " real", "ok")} ${pill(c.fake + " AI", "bad")}${c.unlabelled ? " " + pill(c.unlabelled + " unlabelled", "info") : ""}`).join("<br>") || pill("not sorted yet", "warn")}</td>
@@ -15,14 +15,14 @@ async function pageDatasets(el, rest) {
   $$("select[data-tag]", el).forEach((s) => s.onchange = guard(async () => { await api(`/datasets/${s.dataset.tag}`, { method: "PATCH", body: { purpose: s.value } }); toast("Tag saved", "ok"); route(); }));
 }
 async function pageDataset(el, id) {
-  const d = await api(`/datasets/${id}`), mine = isAdmin() || d.owner === S.user.username;
+  const d = await api(`/datasets/${id}`), mine = can("datasets.write") && (can("data.all_owners") || d.owner === S.user.username);
   $("#page-title").textContent = "Dataset: " + d.name;
   el.innerHTML = `<div class="card" style="margin-bottom:12px"><div class="spread"><div><h2 style="margin:0">${esc(d.name)}</h2><div class="muted small">${esc(d.id)} · ${purposeCell(d, true)} · ${esc(d.description || "no description")} · owner ${esc(d.owner || "")}</div></div>
       <div class="row"><a class="btn sm act" href="#/datasets">${ico("back")}<span>All datasets</span></a>${mine ? `<button class="btn sm" id="d-sort">Sort again</button><button class="btn sm" id="d-rebuild" title="Throw the sorted copy away and sort again from the raw files, for example after adding labels.csv">Rebuild</button><button class="btn sm danger" id="d-del">Delete</button>` : ""}</div></div></div>
     <div class="grid g2 tight"><div class="stack">
-      <div class="card"><h2>Add data</h2>${mine ? `<div id="d-drop"></div>${isAdmin() ? `<details style="margin-top:12px"><summary>Or use a path on the server computer</summary>
+      <div class="card"><h2>Add data</h2>${mine ? `<div id="d-drop"></div>${can("datasets.import") ? `<details style="margin-top:12px"><summary>Or use a path on the server computer</summary>
         <div class="row" style="margin-top:10px"><input id="d-path" placeholder="C:\\Users\\you\\Downloads\\train_part_1.zip   or   /home/you/data" style="flex:1"><button class="btn sm" id="d-inspect">Inspect</button><button class="btn sm primary" id="d-import">Import</button></div><div id="d-ins" class="small"></div>
-</details><div id="d-kaggle"></div>` : ""}` : `<div class="empty">Only the owner or an admin can add data.</div>`}
+</details><div id="d-kaggle"></div>` : ""}` : `<div class="empty">You can look at this dataset but not change it. Only its owner (with a role that may create datasets) or an admin can add data.</div>`}
         <div id="d-job" style="margin-top:12px"></div></div>
       <div class="card"><h2>Raw files (${d.raw_files_count ?? d.raw_files.length}, ${d.raw_total_mb} MB)</h2>${(d.raw_files_count || 0) > d.raw_files.length ? `<p class="small muted">Showing the first ${d.raw_files.length}.</p>` : ""}<div class="tbl-wrap"><table>${d.raw_files.map((f) => `<tr><td>${esc(f.name)}</td><td class="num">${f.size_mb} MB</td><td class="small">${esc(f.modified)}</td>
         <td>${mine ? `<button class="btn sm ghost danger" data-rm="${esc(f.name)}">✕</button>` : ""}</td></tr>`).join("") || `<tr><td class="empty">No files</td></tr>`}</table></div></div></div>
@@ -45,7 +45,7 @@ async function pageDataset(el, id) {
   $("#d-del").onclick = () => modal(`<h2>Delete “${esc(d.name)}”?</h2><p>All its files are deleted. Trained detectors are kept.</p><div class="row end"><button class="btn" data-close>Cancel</button><button class="btn primary" id="dd-ok">Delete</button></div>`,
     (m) => $("#dd-ok", m).onclick = guard(async () => { await api(`/datasets/${id}`, { method: "DELETE" }); closeModal(); location.hash = "#/datasets"; }));
   $$("[data-rm]", el).forEach((b) => b.onclick = guard(async () => { await api(`/datasets/${id}/files/${encodeURIComponent(b.dataset.rm)}`, { method: "DELETE" }); route(); }));
-  if (isAdmin()) {
+  if (can("datasets.import")) {
     attachBrowse($("#d-path"), { files: true });
     $("#d-inspect").onclick = guard(async () => { $("#d-ins").innerHTML = inspectHtml(await api("/datasets/inspect", { method: "POST", body: { path: $("#d-path").value, labelled: true } })); });
     kaggleBox($("#d-kaggle"), { start: (body) => api(`/datasets/${id}/kaggle`, { method: "POST", body }), onDone: () => setTimeout(route, 800) });

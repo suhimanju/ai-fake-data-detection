@@ -59,6 +59,6 @@ def cancel(job_id: str, user=Depends(security.current_user)):
     j = jobs.get(job_id)
     if not j:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
-    if user["role"] != "admin" and j["user"] != user["username"]:
+    if "data.all_owners" not in user["permissions"] and j["user"] != user["username"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "you can only cancel your own jobs")
     return _safe(jobs.with_type(jobs.cancel(job_id)))

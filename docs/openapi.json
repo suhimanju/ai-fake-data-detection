@@ -676,8 +676,8 @@
         "tags": [
           "Users (admin)"
         ],
-        "summary": "The roles and what each may do",
-        "operationId": "roles_api_v1_users_roles_get",
+        "summary": "The roles, what each may do and how many users have it",
+        "operationId": "list_roles_api_v1_users_roles_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -693,6 +693,217 @@
             "OAuth2PasswordBearer": []
           }
         ]
+      },
+      "post": {
+        "tags": [
+          "Users (admin)"
+        ],
+        "summary": "Create a custom role",
+        "operationId": "create_role_api_v1_users_roles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRole"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/permissions": {
+      "get": {
+        "tags": [
+          "Users (admin)"
+        ],
+        "summary": "Every permission a role can be given (pages and actions)",
+        "operationId": "list_permissions_api_v1_users_permissions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/roles/{name}": {
+      "patch": {
+        "tags": [
+          "Users (admin)"
+        ],
+        "summary": "Change what a role may do (the admin role is locked)",
+        "operationId": "update_role_api_v1_users_roles__name__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Users (admin)"
+        ],
+        "summary": "Delete a custom role (nobody may still have it)",
+        "operationId": "delete_role_api_v1_users_roles__name__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/roles/{name}/reset": {
+      "post": {
+        "tags": [
+          "Users (admin)"
+        ],
+        "summary": "Put analyst or viewer back to its default permissions",
+        "operationId": "reset_role_api_v1_users_roles__name__reset_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/users": {
@@ -991,6 +1202,62 @@
             "schema": {
               "type": "string",
               "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{username}/sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "Users (admin)"
+        ],
+        "summary": "End one session of a user",
+        "operationId": "end_user_session_api_v1_users__username__sessions__session_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
             }
           }
         ],
@@ -6602,6 +6869,51 @@
         "type": "object",
         "title": "ModelImport"
       },
+      "NewRole": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 2,
+            "title": "Name",
+            "description": "letters, numbers, '-' or '_'",
+            "examples": [
+              "auditor"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Label",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Description",
+            "default": ""
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions",
+            "examples": [
+              [
+                "page.dashboard",
+                "page.results"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "title": "NewRole"
+      },
       "NewUser": {
         "properties": {
           "username": {
@@ -6622,11 +6934,6 @@
           },
           "role": {
             "type": "string",
-            "enum": [
-              "admin",
-              "analyst",
-              "viewer"
-            ],
             "title": "Role",
             "default": "analyst"
           },
@@ -7201,6 +7508,50 @@
         ],
         "title": "ReportRequest"
       },
+      "RoleUpdate": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permissions"
+          }
+        },
+        "type": "object",
+        "title": "RoleUpdate"
+      },
       "RunRequest": {
         "properties": {
           "report_formats": {
@@ -7564,11 +7915,6 @@
           },
           "role": {
             "type": "string",
-            "enum": [
-              "admin",
-              "analyst",
-              "viewer"
-            ],
             "title": "Role"
           },
           "full_name": {
@@ -7665,6 +8011,19 @@
             "type": "object",
             "title": "Prefs",
             "default": {}
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions",
+            "default": []
+          },
+          "role_label": {
+            "type": "string",
+            "title": "Role Label",
+            "default": ""
           }
         },
         "type": "object",
@@ -7679,12 +8038,7 @@
           "role": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "admin",
-                  "analyst",
-                  "viewer"
-                ]
+                "type": "string"
               },
               {
                 "type": "null"

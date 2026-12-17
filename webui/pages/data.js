@@ -118,7 +118,7 @@ async function askImportScope(path, labelled = true) {
    Shows whether the server has its Kaggle sign-in (set once as an environment variable, like the Hugging Face token), then
    Check / Download. start(body) must start the right import and return the job; onDone() refreshes the page. Admins only. */
 function kaggleBox(el, { start, onDone, open = false }) {
-  if (!el || !isAdmin()) return;
+  if (!el || !can("datasets.import")) return;
   el.innerHTML = `<details class="plain-det kg" ${open ? "open" : ""} style="margin-top:12px"><summary>Or download a dataset from Kaggle</summary>
     <div class="kg-state" style="margin-top:8px"></div>
     <div class="row" style="margin-top:8px"><input class="kg-ref" placeholder="owner/name   or   https://www.kaggle.com/datasets/owner/name" style="flex:1" aria-label="Kaggle dataset">

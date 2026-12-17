@@ -3,8 +3,8 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from .. import audit, security
-from ..schemas import Message, NewUser, PasswordReset, User, UserUpdate
+from .. import audit, roles, security
+from ..schemas import Message, NewRole, NewUser, PasswordReset, RoleUpdate, User, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["Users (admin)"], dependencies=[Depends(security.admin_user)])
 audit_router = APIRouter(prefix="/audit", tags=["Users (admin)"], dependencies=[Depends(security.admin_user)])
@@ -18,9 +18,60 @@ def _bad(e: Exception):
     raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
 
 
-@router.get("/roles", summary="The roles and what each may do")
-def roles():
-    return [{"role": r, "can": security.ROLE_HELP[r]} for r in security.ROLES]
+@router.get("/roles", summary="The roles, what each may do and how many users have it")
+def list_roles():
+    return roles.summary()
+
+
+@router.get("/permissions", summary="Every permission a role can be given (pages and actions)")
+def list_permissions():
+    return [{k: v for k, v in p.items()} for p in roles.catalogue()["permissions"]]
+
+
+@router.post("/roles", status_code=201, summary="Create a custom role")
+def create_role(body: NewRole, request: Request, admin=Depends(security.admin_user)):
+    try:
+        r = roles.create(body.name, body.label, body.description, body.permissions, admin["username"])
+    except ValueError as e:
+        _bad(e)
+    audit.log("role.create", admin["username"], r["name"], detail=f"{len(r['permissions'])} permissions", ip=_ip(request), role="admin")
+    return r
+
+
+@router.patch("/roles/{name}", summary="Change what a role may do (the admin role is locked)")
+def update_role(name: str, body: RoleUpdate, request: Request, admin=Depends(security.admin_user)):
+    try:
+        r = roles.update(name.lower(), body.label, body.description, body.permissions)
+    except KeyError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "role not found") from None
+    except ValueError as e:
+        _bad(e)
+    security._forget()
+    audit.log("role.update", admin["username"], r["name"], detail=f"{len(r['permissions'])} permissions", ip=_ip(request), role="admin")
+    return r
+
+
+@router.post("/roles/{name}/reset", summary="Put analyst or viewer back to its default permissions")
+def reset_role(name: str, request: Request, admin=Depends(security.admin_user)):
+    try:
+        r = roles.reset(name.lower())
+    except ValueError as e:
+        _bad(e)
+    security._forget()
+    audit.log("role.reset", admin["username"], name.lower(), ip=_ip(request), role="admin")
+    return r
+
+
+@router.delete("/roles/{name}", response_model=Message, summary="Delete a custom role (nobody may still have it)")
+def delete_role(name: str, request: Request, admin=Depends(security.admin_user)):
+    try:
+        roles.delete(name.lower())
+    except KeyError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "role not found") from None
+    except ValueError as e:
+        _bad(e)
+    audit.log("role.delete", admin["username"], name.lower(), ip=_ip(request), role="admin")
+    return {"message": f"role {name} deleted"}
 
 
 @router.get("", response_model=list[User], summary="List users")
@@ -66,6 +117,16 @@ def reset_password(username: str, body: PasswordReset, request: Request, admin=D
 @router.get("/{username}/sessions", summary="Open sessions of a user")
 def user_sessions(username: str):
     return security.list_sessions(username)
+
+
+@router.delete("/{username}/sessions/{session_id}", response_model=Message, summary="End one session of a user")
+def end_user_session(username: str, session_id: str, request: Request, admin=Depends(security.admin_user)):
+    sess = security._db().get("sessions", session_id)
+    if not sess or sess["username"] != username.lower():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "session not found")
+    security.revoke_session(session_id, "ended by an admin")
+    audit.log("user.session_revoked", admin["username"], username.lower(), detail=session_id[:8], ip=_ip(request), role="admin")
+    return {"message": "session ended"}
 
 
 @router.delete("/{username}/sessions", response_model=Message, summary="End every session of a user")

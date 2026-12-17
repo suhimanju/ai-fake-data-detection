@@ -17,10 +17,10 @@
       <div class="brand big"><img class="logo" src="/api/v1/branding/logo" alt="logo"><div><b>AI Fake Data Detection</b><small>Team Phoenix</small></div></div>
       <p class="muted">Sign in to analyse video, image, audio and text.</p>
       <label>Username<input name="username" autocomplete="username" required autofocus></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <label class="pw-field">Password<input name="password" type="password" autocomplete="current-password" required></label>
       <button class="btn primary wide" type="submit">Sign in</button>
       <div id="sso" class="stack"></div>
-      <p class="error" id="login-error"></p>
+      <p class="error login-error" id="login-error" role="alert" aria-live="assertive"></p>
       <p class="small muted" id="reg-link" hidden>No account? <a href="#" >Create one</a></p>
       <p class="muted small" id="first-run" hidden>No account exists yet. Run the setup script (it asks for the admin
         password), or: <code>python -m server.manage create-admin</code></p>
@@ -68,6 +68,7 @@
   <script src="/ui/core/icons.js"></script>
 <script src="/ui/core/tables.js"></script>
 <script src="/ui/core/core.js"></script>
+<script src="/ui/core/perms.js"></script>
 <script src="/ui/core/picker.js"></script>
 <script src="/ui/pages/data.js"></script>
 <script src="/ui/pages/home.js"></script>

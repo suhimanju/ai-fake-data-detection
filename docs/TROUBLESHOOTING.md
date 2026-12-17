@@ -233,3 +233,12 @@ The app reads the token from an environment variable when it starts. Set `KAGGLE
 1. Stop the app (Ctrl+C in its terminal) and start it again **from the folder you just updated**.
 2. In the browser press Ctrl+F5.
 3. Look at the bottom of the left menu: it shows `Version 3.5.1` (or newer). If it is missing or shows an older number, the browser or the server is still using old files; check which folder the terminal is in when you start the app.
+
+
+## Sign-in messages
+
+* "The username or password is not right" - check both; the password is case-sensitive.
+* "Too many attempts" - wait a few minutes; the account unlocks itself, or an admin can unlock it.
+* "Could not open the app: ..." - the server answered but refused; read the text, then sign in again.
+* "You do not have permission ..." - your role does not include that action. Ask an admin to change your role (see docs/ROLES.md).
+* A new user is asked to choose a password first; that is expected.

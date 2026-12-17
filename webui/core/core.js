@@ -42,18 +42,26 @@ async function apiCall(path, opts = {}) {
   }
   let r;
   for (let attempt = 0; ; attempt++) {           // "too many requests": wait as the server asks, then try again
-    r = await fetch(API + path, { method: opts.method || "GET", headers, body });
+    try { r = await fetch(API + path, { method: opts.method || "GET", headers, body }); }
+    catch { throw new Error("Cannot reach the server. Check that the app is still running and your connection is working, then try again."); }
     if (r.status !== 429 || attempt >= 3) break;
     await new Promise((res) => setTimeout(res, 1000 * Math.min(15, +r.headers.get("Retry-After") || 2)));
   }
-  if (r.status === 401 && path !== "/auth/login") { logout(false); throw new Error("Please sign in again"); }
-  if (opts.raw) { if (!r.ok) throw new Error(await errText(r)); return r; }
-  if (!r.ok) throw new Error(await errText(r));
+  if (r.status === 401 && path !== "/auth/login") { logout(false); throw new Error("Your session has ended. Please sign in again."); }
+  if (opts.raw) { if (!r.ok) throw await apiError(r); return r; }
+  if (!r.ok) throw await apiError(r);
   return r.status === 204 ? null : r.json();
 }
 async function errText(r) {
   try { const j = await r.json(); return Array.isArray(j.detail) ? j.detail.map((d) => d.msg).join("; ") : (j.detail || r.statusText); }
-  catch { return r.statusText; }
+  catch { return r.statusText || ("The server answered with an error (" + r.status + ")"); }
+}
+/* An error that keeps the HTTP status, so a screen can word it ("not allowed", "not found"...) */
+async function apiError(r) {
+  const e = new Error(await errText(r)); e.status = r.status;
+  if (r.status === 403 && !/role|admin|permission|password|switched off/i.test(e.message)) e.message = "Not allowed: " + e.message;
+  if (r.status >= 500 && /^(Internal Server Error|The server answered)/.test(e.message)) e.message = "Something went wrong on the server. Try again; if it keeps happening, check the server log.";
+  return e;
 }
 async function blobUrl(url) {
   const r = await fetch(url, { headers: { Authorization: "Bearer " + S.token } });
@@ -68,19 +76,33 @@ async function download(url, name) {
   } catch (e) { toast(e.message, "bad"); }
 }
 function toast(msg, kind = "") {
-  const t = document.createElement("div"); t.className = "toast " + kind; t.textContent = msg;
-  $("#toasts").append(t); setTimeout(() => t.remove(), kind === "bad" || kind === "warn" ? 9000 : 4000);
+  const t = document.createElement("div"); t.className = "toast " + kind; t.setAttribute("role", kind === "bad" ? "alert" : "status");
+  const ic = { ok: "✓", bad: "!", warn: "!" }[kind] || "i";
+  t.innerHTML = `<span class="toast-ic">${ic}</span><span class="toast-tx"></span><button type="button" class="toast-x" aria-label="Dismiss">×</button>`;
+  $(".toast-tx", t).textContent = msg; $(".toast-x", t).onclick = () => t.remove();
+  const box = $("#toasts"); while (box.children.length >= 4) box.firstChild.remove();       // never a wall of messages
+  box.append(t); setTimeout(() => t.remove(), kind === "bad" || kind === "warn" ? 9000 : 4000);
 }
 function modal(html, onReady) {
   $("#modal-body").innerHTML = html; $("#modal").classList.remove("hidden");
   $$("[data-close]", $("#modal")).forEach((b) => b.onclick = closeModal);
+  if (typeof applyPerms === "function") applyPerms($("#modal-body"));
   if (onReady) onReady($("#modal-body"));
 }
 function closeModal() { delete $("#modal").dataset.locked; $("#modal").classList.add("hidden"); $("#modal-body").innerHTML = ""; }
+/* guard(fn): the click handler every button uses. While it works the button shows a spinner and ignores further clicks
+   (no double submissions); when it fails the person is told why, in words. */
 const guard = (fn) => { const born = S.routeId;    // a page you already left can no longer find its boxes: say nothing then
-  return async (...a) => { try { await fn(...a); } catch (e) {
-    if (e instanceof TypeError && born !== S.routeId && /of null|of undefined/.test(e.message)) { console.warn("ignored (page left):", e.message); return; }
-    toast(e.message, "bad"); } }; };
+  return async (...a) => {
+    const ev = a[0], btn = ev && ev.currentTarget instanceof HTMLElement ? ev.currentTarget : (ev && ev.target && ev.target.closest ? ev.target.closest("button") : null);
+    if (btn && btn.dataset.busy) return;
+    if (btn && btn.tagName === "BUTTON") { btn.dataset.busy = "1"; btn.classList.add("busy"); btn.setAttribute("aria-busy", "true"); }
+    try { await fn(...a); } catch (e) {
+      if (e instanceof TypeError && born !== S.routeId && /of null|of undefined/.test(e.message)) { console.warn("ignored (page left):", e.message); return; }
+      toast(e.message || "That did not work. Please try again.", "bad");
+    } finally { if (btn && btn.dataset.busy) { delete btn.dataset.busy; btn.classList.remove("busy"); btn.removeAttribute("aria-busy"); } }
+  }; };
+window.addEventListener("unhandledrejection", (e) => { const m = e.reason && e.reason.message; if (m && !/of null|of undefined/.test(m) && S.user) { toast(m, "bad"); e.preventDefault(); } });
 const gone = (mine) => mine !== S.routeId;       // true once the user has moved to another page
 const isAdmin = () => S.user && S.user.role === "admin";
 const opts = (list, sel) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(l)}</option>`).join("");

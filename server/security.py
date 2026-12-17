@@ -30,10 +30,23 @@ from fastapi.security import OAuth2PasswordBearer
 
 from .config import API_PREFIX, get_server_settings
 
-ROLES = ("admin", "analyst", "viewer")
-ROLE_HELP = {"admin": "everything (users, training, models, datasets, settings, audit log)",
-             "analyst": "analyse files, predict, projects, reports, own datasets",
-             "viewer": "read only: look at results, predictions and reports"}
+from . import roles as _roles          # noqa: E402  - roles and permissions: configs/roles.json plus the "roles" collection
+
+roles_module = _roles
+
+
+def role_names() -> list[str]:
+    return _roles.names()
+
+
+def has(user: dict, perm: str) -> bool:
+    """Does this signed-in user hold the permission? (admin always does)"""
+    return _roles.has(user, perm)
+
+
+def _check_role(role: str):
+    if not _roles.exists(role):
+        raise ValueError(f"unknown role '{role}'; the roles are: {', '.join(_roles.names())}")
 _lock = threading.Lock()
 _unknown_failures: dict[str, list[float]] = {}      # wrong passwords for names that do not exist (still slowed down)
 oauth2 = OAuth2PasswordBearer(tokenUrl=f"{API_PREFIX}/auth/token", auto_error=False)
@@ -97,6 +110,8 @@ def public(u: dict) -> dict:
     out["provider"] = u.get("provider") or "password"
     out["active"] = u.get("active", True) is not False
     out["must_change_password"] = bool(u.get("must_change_password"))
+    out["permissions"] = _roles.permissions_of(u.get("role", ""))
+    out["role_label"] = (_roles.get(u.get("role", "")) or {}).get("label", u.get("role", ""))
     out["locked"] = bool(u.get("locked_until") and u["locked_until"] > time.time())
     return out
 
@@ -119,8 +134,7 @@ def create_user(username: str, password: str, role: str = "analyst", full_name: 
                 must_change: bool = False) -> dict:
     username = username.strip().lower()
     _valid_username(username)
-    if role not in ROLES:
-        raise ValueError(f"role must be one of {ROLES}")
+    _check_role(role)
     check_password_rules(password, username)
     with _lock:
         if get_user(username):
@@ -221,8 +235,7 @@ def update_user(username: str, role: str | None = None, full_name: str | None = 
         if losing_admin and _db().count("users", {"role": "admin", "active": True}) <= 1:
             raise ValueError("cannot remove or switch off the last active admin")
         if role is not None:
-            if role not in ROLES:
-                raise ValueError(f"role must be one of {ROLES}")
+            _check_role(role)
             fields["role"] = role
         if full_name is not None:
             fields["full_name"] = full_name[:120]
@@ -449,18 +462,48 @@ def current_user(request: Request, token: str | None = Depends(oauth2)) -> dict:
         _db().update("sessions", sid, {"last_seen": now})
         s["last_seen"] = now
     path = request.url.path
-    own = path.startswith(ALWAYS_OK)
+    own = path.startswith(ALWAYS_OK) or path == f"{API_PREFIX}/info"       # a person who must pick a new password may still open the app
     if u.get("must_change_password") and not own:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "you must choose a new password first (Settings -> Change your password)")
-    if u["role"] == "viewer" and request.method not in SAFE and not own:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "viewers can look but not change anything - ask an admin for the analyst role")
     pub = public(u)
+    if request.method not in SAFE and not path.startswith(ALWAYS_OK):
+        rel = path[len(API_PREFIX):] if path.startswith(API_PREFIX) else path
+        need = _roles.required_permission(request.method, rel)
+        if need is None:                                   # no rule covers this call: only the all-powerful role may use it
+            need = "users.manage"
+        if need not in pub["permissions"]:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, _denied_text(pub, need))
     request.state.user = pub
     request.state.session_id = sid
     return pub
 
 
+def _denied_text(user: dict, perm: str) -> str:
+    label = next((p["label"] for p in _roles.catalogue()["permissions"] if p["key"] == perm), perm)
+    return f"your role ({user.get('role_label') or user['role']}) may not do this: {label}. Ask an admin if you need it."
+
+
+def require(perm: str):
+    """Dependency for a route that needs one permission (the route rules in configs/roles.json already check the method)."""
+    def dep(user: dict = Depends(current_user)) -> dict:
+        if perm not in user["permissions"]:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, _denied_text(user, perm))
+        return user
+    dep.__name__ = f"require_{perm.replace('.', '_')}"
+    return dep
+
+
+def require_any(*perms: str):
+    """Dependency: the user needs at least one of these permissions."""
+    def dep(user: dict = Depends(current_user)) -> dict:
+        if not any(p in user["permissions"] for p in perms):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, _denied_text(user, perms[0]))
+        return user
+    dep.__name__ = "require_any_" + "_".join(p.replace(".", "_") for p in perms)
+    return dep
+
+
 def admin_user(user: dict = Depends(current_user)) -> dict:
-    if user["role"] != "admin":
+    if "users.manage" not in user["permissions"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "only an admin can do this")
     return user

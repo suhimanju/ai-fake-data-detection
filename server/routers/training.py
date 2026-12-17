@@ -25,7 +25,7 @@ def check(body: TrainingRequest, user=Depends(security.current_user)):
 
 
 @router.post("", response_model=Job, status_code=202, summary="Start training (returns a job to follow)")
-def start_training(body: TrainingRequest, user=Depends(security.admin_user)):
+def start_training(body: TrainingRequest, user=Depends(security.require("train.run"))):
     """Sorts the chosen datasets, extracts the measurements, compares the algorithms with cross-validation,
     trains the final detector and writes the validation results and charts. Follow it with GET /jobs/{id}.
     Call POST /training/preflight first to see what the app thinks of the setup."""

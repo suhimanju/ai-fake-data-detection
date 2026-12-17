@@ -40,7 +40,7 @@ def main():
     ca.add_argument("--force", action="store_true")
     cu = sub.add_parser("create-user")
     cu.add_argument("username")
-    cu.add_argument("--role", choices=security.ROLES, default="analyst")
+    cu.add_argument("--role", default="analyst", help="admin, analyst, viewer or a custom role")
     cu.add_argument("--full-name", default="")
     rp = sub.add_parser("reset-password")
     rp.add_argument("username")

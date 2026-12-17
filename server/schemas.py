@@ -15,7 +15,7 @@ class LoginRequest(BaseModel):
     password: str = Field(examples=["********"])
 
 
-Role = Literal["admin", "analyst", "viewer"]
+Role = str            # any role that exists (built-in or custom); the server checks the name
 
 
 class User(BaseModel):
@@ -36,6 +36,8 @@ class User(BaseModel):
     avatar_color: str = ""
     password_changed: str = ""
     prefs: dict = {}
+    permissions: list[str] = []
+    role_label: str = ""
 
 
 class ProfileUpdate(BaseModel):
@@ -60,6 +62,19 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int = Field(description="seconds until the token expires")
     user: User
+
+
+class NewRole(BaseModel):
+    name: str = Field(min_length=2, max_length=32, examples=["auditor"], description="letters, numbers, '-' or '_'")
+    label: str = Field("", max_length=40)
+    description: str = Field("", max_length=300)
+    permissions: list[str] = Field(examples=[["page.dashboard", "page.results"]])
+
+
+class RoleUpdate(BaseModel):
+    label: Optional[str] = Field(None, max_length=40)
+    description: Optional[str] = Field(None, max_length=300)
+    permissions: Optional[list[str]] = None
 
 
 class NewUser(BaseModel):

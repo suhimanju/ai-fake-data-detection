@@ -110,7 +110,7 @@ function inspector(el, d) {
 async function trainingDashboard(el, dt, dets) {
   let d;
   try { d = await api(`/detectors/${dt}/dashboard?log_lines=120`); }
-  catch (e) { el.innerHTML = `<div class="card empty">No ${esc(dt)} detector yet. ${isAdmin() ? `<a href="#/train">Train one</a>` : "Ask an admin to train one."}</div>`; return; }
+  catch (e) { el.innerHTML = `<div class="card empty">No ${esc(dt)} detector yet. ${can("train.run") ? `<a href="#/train">Train one</a>` : "Ask an admin to train one."}</div>`; return; }
   const k = d.kpis, ch = d.charts;
   const titles = { roc: "ROC curves (out-of-fold)", confusion: "Confusion matrix", score_histogram: "Score separation", model_comparison: "Algorithm comparison",
     feature_importance: "Global forensic importance (SHAP)", embedding_map: "Embedding map (PCA + K-Means)" };
@@ -118,7 +118,7 @@ async function trainingDashboard(el, dt, dets) {
   el.innerHTML = `${d.note ? `<div class="card warnbox">⚠ ${esc(d.note)}</div>` : ""}
     <div class="card hero"><div class="spread"><div><h2 style="margin:0">One-click training result · ${esc(dt)}</h2>
       <div class="muted small">Trained ${esc(d.trained_at)} · ${k.n_files} files · pretrained model: ${esc(d.pretrained_model?.id || "none")}</div></div>
-      ${isAdmin() ? `<a class="btn primary" href="#/train">Train again</a>` : ""}</div></div>
+      ${can("train.run") ? `<a class="btn primary" href="#/train">Train again</a>` : ""}</div></div>
     <div class="stages">${d.stages.map((s) => `<div class="stage ${s.ok ? "ok" : "off"}"><span class="s-n">STAGE ${String(s.n).padStart(2, "0")}</span><b>${esc(s.title)}</b><span class="s-d">${s.ok ? "✓ " : "– "}${esc(s.detail)}</span></div>`).join("")}</div>
     <div class="grid g4" style="margin-top:14px">
       ${kpi("Blend ROC-AUC (out-of-fold)", fmt(k.AUC, 4), `${k.n_files} validated files`, "big")}

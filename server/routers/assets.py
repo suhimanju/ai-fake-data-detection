@@ -37,7 +37,7 @@ def _sum(*vals):
 
 
 def _can(user: dict, owner: str | None) -> bool:
-    return user["role"] == "admin" or owner in (None, "", user["username"])
+    return "data.all_owners" in user["permissions"] or owner in (None, "", user["username"])
 
 
 @router.get("", summary="Everything the app keeps on disk, with sizes, and who may delete it")
@@ -76,11 +76,11 @@ def summary(user=Depends(security.current_user)):
     for m in s.enabled_modalities:
         d = s.models_dir_for(m)
         if d.exists() and (d / "validation.json").exists():
-            out["detectors"].append({"id": m, "mb": _mb(d), "can": user["role"] == "admin"})
+            out["detectors"].append({"id": m, "mb": _mb(d), "can": "train.run" in user["permissions"]})
     for m in model_registry.models_for():
         if m["downloaded"] or m.get("problem"):
             out["models"].append({"id": m["id"], "label": m["label"], "mb": m["local_size_mb"] or 0.0,
-                                  "problem": m.get("problem", ""), "can": user["role"] == "admin"})
+                                  "problem": m.get("problem", ""), "can": "train.run" in user["permissions"]})
     for j in jobs.list_jobs(None, 100):
         out["jobs"].append({"id": j["id"], "kind": j["kind"], "status": j["status"], "created": j["created"], "user": j["user"],
                             "mb": _mb(srv.jobs_dir / j["id"]),
@@ -147,11 +147,11 @@ def _delete(kind: str, item_id: str, user):
     if kind == "analyses":
         return analyses_r.delete_analysis(item_id, user)
     if kind == "detectors":
-        if user["role"] != "admin":
+        if "train.run" not in user["permissions"]:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "only an admin can delete a trained detector")
         return detectors_r.delete_detector(item_id, user)
     if kind == "models":
-        if user["role"] != "admin":
+        if "train.run" not in user["permissions"]:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "only an admin can delete a downloaded model")
         model_registry.get(item_id)
         gone = model_registry.remove_local(item_id)
@@ -172,7 +172,7 @@ def _delete(kind: str, item_id: str, user):
 
 
 @router.post("/clean-temp", response_model=Message, summary="Delete temporary data: extracted archive copies, half-finished uploads, saved report pictures (admin)")
-def clean_temp(user=Depends(security.admin_user)):
+def clean_temp(user=Depends(security.require("settings.manage"))):
     s, srv = get_settings(), get_server_settings()
     busy = [j for j in jobs.list_jobs(None, 50) if j["status"] in ("queued", "running")]
     if busy:

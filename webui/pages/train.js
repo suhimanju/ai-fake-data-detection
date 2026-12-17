@@ -3,7 +3,7 @@
 "use strict";
 /* ---------- train */
 async function pageTrain(el) {
-  if (!isAdmin()) { el.innerHTML = `<div class="card empty">Only an admin can train. Ask an admin, or use Test to check files with a trained detector.</div>`; return; }
+  if (!can("train.run")) { el.innerHTML = `<div class="card empty">Only an admin can train. Ask an admin, or use Test to check files with a trained detector.</div>`; return; }
   let [models, L] = await Promise.all([api("/models"), limits()]);
   let dt = S.trainType || "video", all = [], access = null;
   const sel = new Set(JSON.parse(sessionStorage.getItem("aivd_train_sel") || "[]"));
@@ -54,7 +54,7 @@ async function pageTrain(el) {
         : good ? "Nothing will be downloaded." : src === "local" ? "Training will not start: you chose the local copy only. Download it first." : c.action === "copy_cache" ? "It will be copied from the cache, no download." : "It will be downloaded once when training starts.";
       box.innerHTML = `<div class="chk ${good ? "ok" : src === "local" ? "bad" : "warn"}"><span class="ic">${good ? "✓" : src === "local" ? "✕" : "!"}</span><div><b>${good ? (internet ? "Local copy found, but not used" : "Local copy found: works offline") : "No usable local copy"}</b>
         <div class="small muted">${internet && good ? "" : esc(c.message) + " "}${esc(next)}${good ? `<br>${esc(c.path)} · ${c.size_mb} MB · ${esc(c.weights_file || "")}` : ""}</div>
-        ${!good && isAdmin() ? `<div class="row" style="margin-top:6px"><button class="btn sm primary" id="t-dlnow">${c.action === "copy_cache" ? "Copy from cache now" : c.action === "repair" ? "Repair now" : "Download now"}</button></div><div id="t-dljob"></div>` : ""}</div></div>`;
+        ${!good && can("train.run") ? `<div class="row" style="margin-top:6px"><button class="btn sm primary" id="t-dlnow">${c.action === "copy_cache" ? "Copy from cache now" : c.action === "repair" ? "Repair now" : "Download now"}</button></div><div id="t-dljob"></div>` : ""}</div></div>`;
       const b = $("#t-dlnow"); if (b) b.onclick = guard(async () => { b.disabled = true;
         const j = await api(`/models/${id}/${c.action === "copy_cache" ? "import" : "download"}`, { method: "POST", body: c.action === "copy_cache" ? {} : undefined });
         followJob(j.id, $("#t-dljob"), async () => { models = await api("/models"); fillModels(false); modelCheck(); check(); }); });

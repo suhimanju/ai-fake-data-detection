@@ -50,7 +50,7 @@ def data_types(user=Depends(security.current_user)):
 
 
 @router.get("/system/storage", summary="Where data is kept: database and file storage back-ends, disk space (admin)")
-def storage_info(user=Depends(security.admin_user)):
+def storage_info(user=Depends(security.require("settings.manage"))):
     import shutil
     from aivd.config import PROJECT_DIR
     from .. import db
@@ -99,7 +99,7 @@ def guidance(user=Depends(security.current_user)):
 
 
 @router.put("/system/training-guidance", summary="Change the numbers behind the training advice (admin)")
-def set_guidance(body: TrainingGuidanceUpdate, user=Depends(security.admin_user)):
+def set_guidance(body: TrainingGuidanceUpdate, user=Depends(security.require("settings.manage"))):
     import json
     cfg_file = CONFIG_DIR / "server.json"
     raw = json.loads(cfg_file.read_text(encoding="utf-8"))

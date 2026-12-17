@@ -18,14 +18,26 @@ function applyPrefs() {       // preferences saved on the account win over this 
 }
 function setTheme(dark) { document.documentElement.dataset.theme = dark ? "dark" : "light"; localStorage.setItem("aivd_theme", dark ? "dark" : "light"); $("#theme-toggle").checked = dark; }
 function logout(notify = true) { if (notify && S.token) { fetch(API + "/auth/logout", { method: "POST", headers: { Authorization: "Bearer " + S.token } }).catch(() => {}); } S.user = null; S.token = null; sessionStorage.removeItem("aivd_token"); $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); }
+/* What to tell a person whose sign-in failed (the server's own words are kept when they already say it well). */
+function loginMessage(e) {
+  const m = e.message || "";
+  if (e.status === 401 && /wrong username or password/i.test(m)) return "The username or password is not right. Check both and try again (the password is case-sensitive).";
+  if (e.status === 429) return m.replace(/^too many wrong passwords/i, "Too many wrong passwords in a row") + ". This protects the account; wait, then try again, or ask an admin to unlock it.";
+  if (e.status === 403 && /switched off/i.test(m)) return "This account has been switched off. Ask an administrator to switch it back on.";
+  return m || "Sign-in did not work. Please try again.";
+}
+let _started = false;
 async function start() {
-  try { S.user = await api("/auth/me"); S.info = await api("/info"); } catch { return logout(false); }
+  try { S.user = await api("/auth/me"); S.info = await api("/info"); }
+  catch (e) { const msg = e.message; logout(!!S.token); $("#login-error").textContent = "Could not open the app: " + msg; return; }
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
-  fillWho(); applyPrefs();
-  renderNav(); setupSideResize(); $("#ro-banner")?.remove();
-  if (S.user.role === "viewer") $("#page").insertAdjacentHTML("beforebegin", `<div class="ro-banner" id="ro-banner">You have read-only access: you can look at results, reports and datasets, but not change anything.</div>`);
-  route();
-  if (S.user.must_change_password) forcePasswordChange();
+  fillWho(); applyPrefs(); setupSideResize(); $("#ro-banner")?.remove();
+  if (S.user.must_change_password) { renderNav(); $("#page").innerHTML = ""; forcePasswordChange(); return; }   // nothing else opens until a new password is chosen
+  if (!_started) { _started = true; watchPerms(); }
+  renderNav();
+  if (readOnlyRole()) $("#page").insertAdjacentHTML("beforebegin", `<div class="ro-banner" id="ro-banner">You have read-only access (${esc(S.user.role_label || S.user.role)}): you can look at what is shared with your role, but not change anything.</div>`);
+  const cur = location.hash.replace(/^#\//, "").split("/")[0];
+  if (!cur || (PAGE_PERM[cur] && !can(PAGE_PERM[cur]))) location.hash = "#/" + firstAllowedPage();
   refreshBusy = async () => {
     clearTimeout(S.busyT);
     try {
@@ -46,13 +58,27 @@ $("#logout").onclick = () => logout();
 $("#theme-toggle").onchange = (e) => setTheme(e.target.checked);
 setTheme(localStorage.getItem("aivd_theme") === "dark" || (!localStorage.getItem("aivd_theme") && matchMedia("(prefers-color-scheme: dark)").matches));
 $("#login-form").onsubmit = async (e) => {
-  e.preventDefault(); $("#login-error").textContent = "";
-  const f = new FormData(e.target);
+  e.preventDefault(); setLoginError("");
+  const f = new FormData(e.target), btn = $("button[type=submit]", e.target);
+  if (btn.dataset.busy) return;
+  btn.dataset.busy = "1"; btn.classList.add("busy"); btn.setAttribute("aria-busy", "true"); const label = btn.textContent; btn.textContent = "Signing in…";
   try {
-    const r = await api("/auth/login", { method: "POST", body: { username: f.get("username"), password: f.get("password") } });
-    S.token = r.access_token; sessionStorage.setItem("aivd_token", S.token); start();
-  } catch (err) { $("#login-error").textContent = err.message; }
+    const r = await api("/auth/login", { method: "POST", body: { username: String(f.get("username")).trim(), password: f.get("password") } });
+    S.token = r.access_token; sessionStorage.setItem("aivd_token", S.token); e.target.password.value = ""; await start();
+  } catch (err) { setLoginError(loginMessage(err)); e.target.password.select(); }
+  finally { delete btn.dataset.busy; btn.classList.remove("busy"); btn.removeAttribute("aria-busy"); btn.textContent = label; }
 };
+function setLoginError(msg) { const el = $("#login-error"); el.textContent = msg; el.classList.toggle("on", !!msg); }
+$$("#login-form input").forEach((i) => i.addEventListener("input", () => setLoginError("")));
+(() => {                                                    // show/hide the password, and a hint when Caps Lock is on
+  const pw = $("#login-form input[name=password]"), box = pw.parentElement;
+  const t = document.createElement("button"); t.type = "button"; t.className = "pw-toggle"; t.textContent = "Show"; t.setAttribute("aria-label", "Show or hide the password");
+  t.onclick = () => { pw.type = pw.type === "password" ? "text" : "password"; t.textContent = pw.type === "password" ? "Show" : "Hide"; pw.focus(); };
+  const caps = document.createElement("small"); caps.className = "caps-hint"; caps.hidden = true; caps.textContent = "Caps Lock is on";
+  box.append(t, caps);
+  pw.addEventListener("keyup", (ev) => { caps.hidden = !(ev.getModifierState && ev.getModifierState("CapsLock")); });
+  pw.addEventListener("blur", () => { caps.hidden = true; });
+})();
 fetch(API + "/branding").then((r) => r.json()).then((b) => {
   $$(".brand b").forEach((x, i) => { if (i === 0 || x.closest(".side")) x.textContent = b.app_name; });
   $$(".brand small").forEach((x) => { x.textContent = x.closest(".side") ? b.team : b.team; });

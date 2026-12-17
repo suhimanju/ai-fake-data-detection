@@ -49,7 +49,7 @@ class PathIn(BaseModel):
 
 
 @router.post("/inspect", summary="Look at a ZIP, folder or file before using it (nothing is copied)")
-def inspect_path(body: PathIn, user=Depends(security.admin_user)):
+def inspect_path(body: PathIn, user=Depends(security.require("datasets.import"))):
     from aivd.inspect_data import inspect
     try:
         return inspect(body.path, body.labelled)
@@ -65,13 +65,13 @@ class KaggleIn(BaseModel):
 
 
 @router.get("/kaggle/status", summary="Is a Kaggle sign-in set up on the server? (never shows the key)")
-def kaggle_status(user=Depends(security.admin_user)):
+def kaggle_status(user=Depends(security.require("datasets.import"))):
     from aivd import kaggle
     return kaggle.status()
 
 
 @router.post("/kaggle/test", summary="Ask Kaggle one small question to prove the server's sign-in works (nothing is downloaded)")
-def kaggle_test(user=Depends(security.admin_user)):
+def kaggle_test(user=Depends(security.require("datasets.import"))):
     from aivd import kaggle
     try:
         return kaggle.test()
@@ -83,7 +83,7 @@ def kaggle_test(user=Depends(security.admin_user)):
 
 
 @router.post("/kaggle/check", summary="Ask Kaggle about a dataset: title, size and licence (nothing is downloaded)")
-def kaggle_check(body: KaggleIn, user=Depends(security.admin_user)):
+def kaggle_check(body: KaggleIn, user=Depends(security.require("datasets.import"))):
     from aivd import kaggle
     try:
         return {**kaggle.metadata(kaggle.parse_ref(body.ref)), "signed_in": True}
@@ -125,7 +125,7 @@ def delete_dataset(dataset_id: str, user=Depends(security.current_user)):
 
 @router.post("/{dataset_id}/import", response_model=Job, status_code=202,
              summary="Copy a ZIP, folder or file from a path on the server computer into the dataset, then sort it (job)")
-def import_path(dataset_id: str, body: PathIn, user=Depends(security.admin_user)):
+def import_path(dataset_id: str, body: PathIn, user=Depends(security.require("datasets.import"))):
     from aivd.inspect_data import normalise_path
     lib.require_edit(user, dataset_id)
     try:
@@ -238,7 +238,7 @@ def sorted_files(dataset_id: str, data_type: Optional[str] = None, label: Option
 
 @router.post("/{dataset_id}/kaggle", response_model=Job, status_code=202,
              summary="Download a Kaggle dataset and add it to this dataset, then sort it (job)")
-def import_kaggle(dataset_id: str, body: KaggleIn, user=Depends(security.admin_user)):
+def import_kaggle(dataset_id: str, body: KaggleIn, user=Depends(security.require("datasets.import"))):
     from aivd import kaggle
     lib.require_edit(user, dataset_id)
     try:

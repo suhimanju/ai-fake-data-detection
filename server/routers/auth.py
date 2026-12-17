@@ -59,8 +59,8 @@ def profile(request: Request, user=Depends(security.current_user)):
     recent = db.find("audit", {"user": name}, sort="ts", desc=True, limit=25)
     full = security.get_user(name) or {}
     return {"user": security.public(full) if full else user,
-            "role_help": security.ROLE_HELP.get(user["role"], ""),
-            "all_roles": [{"role": r, "can": security.ROLE_HELP[r]} for r in security.ROLES],
+            "role_help": security.roles_module.role_help(user["role"]),
+            "all_roles": [{"role": r["name"], "can": r["description"]} for r in security.roles_module.summary(False)],
             "stats": {"datasets": db.count("datasets", {"owner": name}),
                       "jobs": n_jobs(), "jobs_running": n_jobs(status={"$in": ["queued", "running"]}),
                       "jobs_failed": n_jobs(status="failed"),
@@ -142,7 +142,7 @@ def register(body: RegisterRequest, request: Request):
     cfg = get_server_settings()
     if not cfg.allow_registration:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "self-registration is switched off - ask an admin for an account")
-    role = cfg.registration_role if cfg.registration_role in security.ROLES else "analyst"
+    role = cfg.registration_role if security.roles_module.exists(cfg.registration_role) and cfg.registration_role != "admin" else "analyst"
     if not security.has_users():
         role = "admin"                      # the very first account of a new installation administers it
     try:

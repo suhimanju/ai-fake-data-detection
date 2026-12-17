@@ -19,13 +19,15 @@ const PAGES = {
 };
 
 function renderNav() {
-  $("#nav").innerHTML = Object.entries(PAGES).filter(([, p]) => !p.hidden && (!p.admin || isAdmin()) && !(p.write && S.user.role === "viewer")).map(([id, p]) =>
+  $("#nav").innerHTML = Object.entries(PAGES).filter(([id, p]) => !p.hidden && (!PAGE_PERM[id] || can(PAGE_PERM[id]))).map(([id, p]) =>
     (p.sec ? `<div class="sec">${p.sec}</div>` : "") + `<a href="#/${id}" data-p="${id}"><span class="ico">${p.icon}</span>${p.title}</a>`).join("");
 }
 async function route() {
   S.timers.forEach(clearTimeout); S.timers = [];
   const [id, ...rest] = (location.hash.replace(/^#\//, "") || "dashboard").split("/");
-  const page = PAGES[id === "start" ? "dashboard" : id] || PAGES.dashboard;
+  let page = PAGES[id === "start" ? "dashboard" : id] || PAGES.dashboard;
+  const pageId = PAGES[id === "start" ? "dashboard" : id] ? (id === "start" ? "dashboard" : id) : "dashboard";
+  const denied = PAGE_PERM[pageId] && !can(PAGE_PERM[pageId]);
   $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.p === id));
   $("#page-title").textContent = page.title;
   const mine = S.routeId = (S.routeId || 0) + 1;
@@ -36,7 +38,8 @@ async function route() {
     // while the grey skeleton stays visible; when it is ready the skeleton is swapped out.
     const box = document.createElement("div"); box.className = "page-in"; box.style.display = "none";
     $("#page").appendChild(box);
-    await page.render(box, rest);
+    if (denied) box.innerHTML = noAccessCard(page.title); else await page.render(box, rest);
+    applyPerms(box);
     if (mine !== S.routeId) return;                          // the user already went somewhere else
     $("#page").replaceChildren(box); box.style.display = ""; enableSplit(box);
   } catch (e) { if (mine === S.routeId) $("#page").innerHTML = `<div class="card error">${esc(e.message)}</div>`; }

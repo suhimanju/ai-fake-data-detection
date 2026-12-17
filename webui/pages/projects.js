@@ -36,9 +36,9 @@ async function pageProject(el, pid) {
       <button class="btn sm" id="pj-edit">Edit</button><button class="btn sm danger" id="pj-del">Delete</button></div></div></div>
     <div class="grid g2">
       <div class="card"><h2>1. Add files to check</h2><div id="pj-drop"></div>
-        <details style="margin-top:12px"><summary>Other ways: copy a dataset, or a path on this computer</summary>
+        <details id="pj-other" style="margin-top:12px"><summary>Other ways: copy a dataset, or a path on this computer</summary>
           <div class="row" style="margin-top:10px"><select id="pj-ds"></select><button class="btn sm" id="pj-cpds">Copy the dataset into this project</button></div>
-          ${isAdmin() ? `<div class="row" style="margin-top:10px"><input id="pj-path" placeholder="C:\\Users\\you\\Downloads\\test_videos  or  /home/you/test.zip" style="flex:1">
+          ${can("datasets.import") ? `<div class="row" style="margin-top:10px"><input id="pj-path" placeholder="C:\\Users\\you\\Downloads\\test_videos  or  /home/you/test.zip" style="flex:1">
           <button class="btn sm" id="pj-inspect">Inspect</button><button class="btn sm" id="pj-import">Import</button></div><div id="pj-ins" class="small"></div>` : ""}
         </details><div id="pj-kaggle"></div>
         <div class="tbl-wrap" style="margin-top:12px" id="pj-files"></div></div>
@@ -69,7 +69,7 @@ async function pageProject(el, pid) {
   dropZone($("#pj-drop"), { target: "project", project_id: pid }, refresh, "", askLarge);
   api("/datasets?purpose=test").then((l) => { $("#pj-ds").innerHTML = l.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("") || "<option value=''>(no test datasets yet)</option>"; });
   $("#pj-cpds").onclick = guard(async () => { if (!$("#pj-ds").value) throw new Error("create a dataset first"); const r = await api(`/projects/${pid}/import`, { method: "POST", body: { source: "dataset", dataset: $("#pj-ds").value } }); toast(`Added ${r.added.length} files`, "ok"); refresh(); });
-  if (isAdmin()) {
+  if (can("datasets.import")) {
     attachBrowse($("#pj-path"), { files: true });
     kaggleBox($("#pj-kaggle"), { start: (body) => api(`/projects/${pid}/kaggle`, { method: "POST", body: { ref: body.ref, all_files: body.all_files, max_per_class: body.max_per_class } }), onDone: refresh });
     $("#pj-inspect").onclick = guard(async () => { $("#pj-ins").innerHTML = inspectHtml(await api("/datasets/inspect", { method: "POST", body: { path: $("#pj-path").value, labelled: false } })); });

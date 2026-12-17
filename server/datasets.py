@@ -80,7 +80,7 @@ def require(ds_id: str) -> dict:
 
 
 def can_edit(user: dict, ds: dict) -> bool:
-    return user["role"] == "admin" or ds.get("owner") == user["username"]
+    return "data.all_owners" in (user.get("permissions") or []) or ds.get("owner") == user["username"]
 
 
 def require_edit(user: dict, ds_id: str) -> dict:

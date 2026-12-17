@@ -109,7 +109,7 @@ def init(body: UploadInit, user=Depends(security.current_user)):
 
 @router.get("", summary="Uploads that are not finished (to resume them)")
 def list_uploads(user=Depends(security.current_user)):
-    flt = {"status": "uploading"} | ({} if user["role"] == "admin" else {"user": user["username"]})
+    flt = {"status": "uploading"} | ({} if "data.all_owners" in user["permissions"] else {"user": user["username"]})
     return [_view(d) for d in get_db().find("uploads", flt, sort="created")]
 
 

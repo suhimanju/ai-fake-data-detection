@@ -66,7 +66,7 @@ def get_project(project_id: str, user=Depends(security.current_user)):
 @router.patch("/{project_id}", summary="Rename or change a project")
 def update(project_id: str, body: ProjectUpdate, user=Depends(security.current_user)):
     p = _need(project_id)
-    if user["role"] != "admin" and p["owner"] != user["username"]:
+    if "data.all_owners" not in user["permissions"] and p["owner"] != user["username"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "only the owner or an admin can change this project")
     fields = {k: v for k, v in body.model_dump().items() if v is not None}
     fields["updated"] = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -76,7 +76,7 @@ def update(project_id: str, body: ProjectUpdate, user=Depends(security.current_u
 @router.delete("/{project_id}", response_model=Message, summary="Delete a project and its files (reports are kept)")
 def delete(project_id: str, user=Depends(security.current_user)):
     p = _need(project_id)
-    if user["role"] != "admin" and p["owner"] != user["username"]:
+    if "data.all_owners" not in user["permissions"] and p["owner"] != user["username"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "only the owner or an admin can delete this project")
     projects.delete(project_id)
     return {"message": f"project '{p['name']}' deleted"}
@@ -116,8 +116,8 @@ def import_files(project_id: str, body: ProjectImport, user=Depends(security.cur
     _need(project_id)
     s = get_settings()
     if body.source == "path":
-        if user["role"] != "admin":
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "only an admin can read a path on the server computer")
+        if "datasets.import" not in user["permissions"]:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "your role may not read a path on the server computer")
         from aivd.inspect_data import normalise_path
         try:
             src = normalise_path(body.path or "")
@@ -156,7 +156,7 @@ class ProjectKaggle(BaseModel):
 
 @router.post("/{project_id}/kaggle", response_model=Job, status_code=202,
              summary="Download a Kaggle dataset into this project (job). The sign-in is read from the server's environment")
-def import_kaggle(project_id: str, body: ProjectKaggle, user=Depends(security.admin_user)):
+def import_kaggle(project_id: str, body: ProjectKaggle, user=Depends(security.require("datasets.import"))):
     from aivd import kaggle
     _need(project_id)
     try:

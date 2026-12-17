@@ -46,7 +46,7 @@ async function pageAssets(el, rest) {
     el.innerHTML = `<div class="card"><h2>Assets and cleanup</h2>
       <p class="small muted">Delete what you no longer need to free disk space. <b>Only the app's own copies are removed.</b> Files you imported are copies; the originals on your computer are never touched, and the app never deletes outside its own folders.</p>
       <div class="grid g4">${ASSET_KINDS.slice(0, 4).map(([k, l]) => kpi(l, `${(a[k] || []).length}`, total(k))).join("")}</div>
-      ${isAdmin() ? `<div class="row" style="margin-top:12px;flex-wrap:wrap"><span class="small">Temporary data: <b>${tmp(t.extracted_mb)} MB</b> extracted ZIP copies, <b>${tmp(t.partial_uploads_mb)} MB</b> half-finished uploads.</span>
+      ${can("settings.manage") ? `<div class="row" style="margin-top:12px;flex-wrap:wrap"><span class="small">Temporary data: <b>${tmp(t.extracted_mb)} MB</b> extracted ZIP copies, <b>${tmp(t.partial_uploads_mb)} MB</b> half-finished uploads.</span>
         <button class="btn sm" id="as-clean" ${t.extracted_mb == null || t.partial_uploads_mb == null ? "disabled" : ""}>Clean temporary data</button></div>` : ""}</div>
       <div class="tabs" style="margin-top:14px">${ASSET_KINDS.map(([k, l]) => `<button data-k="${k}" class="${k === kind ? "active" : ""}">${l} (${(a[k] || []).length})</button>`).join("")}</div>
       <div class="card"><p class="small muted">${esc(ASSET_KINDS.find((k) => k[0] === kind)[2])}</p><div class="tbl-wrap"><table>${assetRows(kind, (a[kind] || []).slice(0, 300))}</table></div>

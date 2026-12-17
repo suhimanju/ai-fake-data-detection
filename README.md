@@ -43,6 +43,7 @@ testing or both. If a model download says "unauthenticated", see **Settings → 
 |---|---|
 | The runbook (shared separately) | Everything in order: setting up, adding data, training, testing, reports, troubleshooting |
 | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) | App sign-in (password, registration, Google), API tokens, and model access (Hugging Face tokens by file type) |
+| [docs/ROLES.md](docs/ROLES.md) | Built-in and custom roles, which pages and actions each role can use, how to add a permission |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Diagram (draw.io source `docs/architecture.drawio`), layers, flow, jobs, security |
 | [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) | What every folder and file does |
 | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | 8-minute hackathon demo script with timings and likely questions |

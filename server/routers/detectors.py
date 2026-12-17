@@ -134,7 +134,7 @@ def chart(data_type: DataType, name: str, user=Depends(security.current_user)):
 
 
 @router.delete("/{data_type}", response_model=Message, summary="Delete a trained detector (admin)")
-def delete_detector(data_type: DataType, user=Depends(security.admin_user)):
+def delete_detector(data_type: DataType, user=Depends(security.require("train.run"))):
     d = get_settings().models_dir_for(data_type)
     if not d.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "nothing to delete")

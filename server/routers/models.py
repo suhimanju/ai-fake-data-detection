@@ -31,14 +31,14 @@ def list_models(data_type: DataType | None = None, user=Depends(security.current
 
 
 @router.get("/access", summary="Model access: how the app signs in to Hugging Face (no token is ever returned)")
-def access_status(user=Depends(security.admin_user)):
+def access_status(user=Depends(security.require("models.manage"))):
     """Shows, for every kind of data, whether a token is set and where it comes from (an environment variable,
     this app, or configs/model_access.json), plus the endpoint, proxy and time-out. Tokens are shown masked."""
     return model_auth.status()
 
 
 @router.put("/access", summary="Save model access settings and tokens")
-def access_update(body: ModelAccessUpdate, user=Depends(security.admin_user)):
+def access_update(body: ModelAccessUpdate, user=Depends(security.require("models.manage"))):
     """tokens: {"default": "hf_...", "video": "", ...} - an empty string removes a saved token. Tokens are kept in
     secrets/model_tokens.json on the server computer (not in configs/). token_env: {"default": "MY_ENV_NAME"}."""
     try:
@@ -49,7 +49,7 @@ def access_update(body: ModelAccessUpdate, user=Depends(security.admin_user)):
 
 
 @router.post("/access/test", summary="Test the sign-in: who am I on Hugging Face, and can I reach this model?")
-def access_test(body: ModelAccessTest | None = None, user=Depends(security.admin_user)):
+def access_test(body: ModelAccessTest | None = None, user=Depends(security.require("models.manage"))):
     body = body or ModelAccessTest()
     if body.model_id:
         _one(body.model_id)
@@ -57,7 +57,7 @@ def access_test(body: ModelAccessTest | None = None, user=Depends(security.admin
 
 
 @router.get("/local/browse", summary="Folder picker for models (same as GET /fs/browse with marker=config.json; kept for older clients)")
-def browse_local(path: str = "", user=Depends(security.admin_user)):
+def browse_local(path: str = "", user=Depends(security.require("models.manage"))):
     try:
         return fsbrowse.browse(path, False, "config.json")
     except (FileNotFoundError, NotADirectoryError, PermissionError) as e:
@@ -65,14 +65,14 @@ def browse_local(path: str = "", user=Depends(security.admin_user)):
 
 
 @router.post("/local/scan", summary="Look for model folders (config.json + weights) inside a folder on this computer")
-def scan_local(body: LocalScan, user=Depends(security.admin_user)):
+def scan_local(body: LocalScan, user=Depends(security.require("models.manage"))):
     found = model_registry.scan_folder(body.folder)
     return {"folder": body.folder, "found": found,
             "message": f"{len(found)} model folder(s) found" if found else "no model folder found here (a model folder holds config.json and model.safetensors)"}
 
 
 @router.post("/local", status_code=201, summary="Add a model that is already on this computer to the list (use it in place, or copy it)")
-def add_local(body: LocalModel, user=Depends(security.admin_user)):
+def add_local(body: LocalModel, user=Depends(security.require("models.manage"))):
     try:
         model_registry.register_local(body.id or "", body.folder, body.family, body.label, body.data_types, body.mode, body.default)
     except KeyError as e:
@@ -91,7 +91,7 @@ def get_model(model_id: str, user=Depends(security.current_user)):
 
 @router.post("/auto-download", response_model=Job, status_code=202,
              summary="Download every recommended free model that is missing (CLIP, wav2vec 2.0, GPT-2) in one job")
-def auto_download(user=Depends(security.admin_user)):
+def auto_download(user=Depends(security.require("models.manage"))):
     missing = model_registry.missing_auto_models()
     if not missing:
         raise HTTPException(status.HTTP_409_CONFLICT, "all recommended models are already on this computer")
@@ -107,7 +107,7 @@ def check_model(model_id: str, user=Depends(security.current_user)):
 
 @router.post("/{model_id}/download", response_model=Job, status_code=202,
              summary="Download or update the local copy from Hugging Face (background job)")
-def download(model_id: str, force: bool = False, user=Depends(security.admin_user)):
+def download(model_id: str, force: bool = False, user=Depends(security.require("models.manage"))):
     """Without force, a complete local copy (or one in the Hugging Face cache) is used and nothing is downloaded."""
     _one(model_id)
     return jobs.start("model_download", ["-m", "tools.model_tool", "download", model_id, *(["--force"] if force else [])],
@@ -116,7 +116,7 @@ def download(model_id: str, force: bool = False, user=Depends(security.admin_use
 
 @router.post("/{model_id}/import", response_model=Job, status_code=202,
              summary="Copy a model folder from this computer, or from the Hugging Face cache (background job)")
-def import_model(model_id: str, body: ModelImport | None = None, user=Depends(security.admin_user)):
+def import_model(model_id: str, body: ModelImport | None = None, user=Depends(security.require("models.manage"))):
     _one(model_id)
     args = ["-m", "tools.model_tool", "import", model_id] + ([body.folder] if body and body.folder else [])
     return jobs.start("model_import", args, {"model_id": model_id, "folder": body.folder if body else None},
@@ -125,7 +125,7 @@ def import_model(model_id: str, body: ModelImport | None = None, user=Depends(se
 
 @router.delete("/{model_id}/local", response_model=Message,
                summary="Delete the downloaded/imported copy (optionally the Hugging Face cache copy too). A folder used in place is only unlinked, never deleted")
-def delete_local(model_id: str, include_cache: bool = False, force: bool = False, user=Depends(security.admin_user)):
+def delete_local(model_id: str, include_cache: bool = False, force: bool = False, user=Depends(security.require("models.manage"))):
     m = _one(model_id)
     users = model_registry.used_by(model_id)
     if users and not force and not m.get("local_dir"):
@@ -140,7 +140,7 @@ def delete_local(model_id: str, include_cache: bool = False, force: bool = False
 
 
 @router.post("", status_code=201, summary="Add another Hugging Face model to the catalogue")
-def add_model(body: CustomModel, user=Depends(security.admin_user)):
+def add_model(body: CustomModel, user=Depends(security.require("models.manage"))):
     if body.id in model_registry.catalog():
         raise HTTPException(status.HTTP_409_CONFLICT, "a model with this id already exists")
     entry = body.model_dump(exclude={"id"})
@@ -151,7 +151,7 @@ def add_model(body: CustomModel, user=Depends(security.admin_user)):
 
 
 @router.delete("/{model_id}", response_model=Message, summary="Remove a model you added from the catalogue")
-def remove_model(model_id: str, user=Depends(security.admin_user)):
+def remove_model(model_id: str, user=Depends(security.require("models.manage"))):
     m = _one(model_id)
     if m.get("local_dir"):
         model_registry.unlink_local(model_id)
