@@ -89,11 +89,15 @@ if (S.token) start(); else logout();
 
 fetch(API + "/health").then((r) => r.json()).then((h) => { const b = document.getElementById("build"); if (b) b.textContent = "Version " + h.version; }).catch(() => {});
 
-/* A link inside a dialog (for example "Settings → Data access") leaves the dialog: close it, then go there. */
+/* A link inside a dialog (for example "Settings -> Data access") leaves the dialog: close it, then go there.
+   The Kaggle "no sign-in" notice (on any page) also scrolls to the Data access card once Settings has opened. */
 document.addEventListener("click", (e) => {
-  const a = e.target.closest && e.target.closest("#modal a[href^='#/']");
+  const a = e.target.closest && e.target.closest("a[href^='#/']");
   if (!a) return;
-  closeModal();
-  if (a.getAttribute("href") === "#/settings") setTimeout(() => { const c = document.getElementById("s-data"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); }, 600);
+  if (a.closest("#modal")) closeModal();
+  if (a.getAttribute("href") === "#/settings" && /Kaggle/.test(a.textContent)) {
+    const go = (n) => { const c = document.getElementById("s-data"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); else if (n < 12) setTimeout(() => go(n + 1), 250); };
+    setTimeout(() => go(0), 300);
+  }
 });
 window.addEventListener("hashchange", () => { const m = $("#modal"); if (m && !m.classList.contains("hidden") && !m.dataset.locked) closeModal(); });
