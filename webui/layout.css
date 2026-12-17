@@ -1,0 +1,72 @@
+/* Responsive layout kit (v3.5.4). Loaded after style.css, so it wins where both speak.
+   Idea: a box adapts to ITS OWN width (container queries), not to the width of the whole window. A result card that
+   sits in the right half of the page therefore re-flows correctly at any screen size, zoom level or sidebar width.
+
+   Pieces (all reusable; add the class in HTML, no JavaScript needed):
+   .page-in / .insp    containers: everything inside re-flows by their width (already applied)
+   .rx                 make any other box a container
+   .grid.g2 / g3 / g4  1 column when narrow, then 2 / 3 / 4 as the container gets wider (existing classes, now container-aware)
+   .auto-grid          as many columns as fit; set --min to the narrowest a cell may be (default 220px)
+   .kpi-row            row of KPI tiles: 4 -> 2 -> 1 columns
+   .fit-text           long names wrap at sensible places and never push the box wider
+   .scroll-x           lets a wide table scroll sideways inside its card instead of being cut off
+   Breakpoints in one place: --bp-s 480, --bp-m 720, --bp-l 960 (CSS cannot use variables inside @container, keep numbers in sync). */
+
+.page-in, .insp, .rx { container-type: inline-size; }
+
+/* ---- columns by container width */
+.grid.g2, .grid.g3, .grid.g4 { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 720px) { .grid.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 420px) { .grid.g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 520px) { .grid.g3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 720px) { .grid.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.auto-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 220px)), 1fr)); }
+.stages { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.frames3, .roleinfo { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+
+/* ---- tiles */
+.kpi b { overflow-wrap: break-word; word-break: normal; hyphens: manual; }
+.kpi:not(.big) b { font-size: clamp(20px, 3.2cqi + 8px, 26px); }
+.kpi b .verdict { display: inline-block; line-height: 1.2; }
+.kpi .k-l, .kpi .k-s { overflow-wrap: break-word; word-break: normal; }
+.insp .kpi { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.insp .grid.g4 { gap: 10px; }
+
+/* ---- inspector pieces */
+@container (min-width: 280px) { .insp .grid.g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 720px) { .insp .grid.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.insp .card h3.cap { margin-top: 0; }
+.drivers { container-type: inline-size; }
+.drv { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n v" "b b"; row-gap: 4px; }
+.drv .d-n { grid-area: n; min-width: 0; overflow-wrap: break-word; } .drv .d-v { grid-area: v; white-space: nowrap; } .drv .d-b { grid-area: b; }
+@container (min-width: 420px) { .drv { grid-template-columns: minmax(120px, 1.2fr) 2fr 72px; grid-template-areas: "n b v"; } }
+.insp .imgs img { max-height: min(340px, 50vh); }
+.insp .spread { gap: 8px; flex-wrap: wrap; }
+
+/* ---- previews of an uploaded file */
+.preview { display: block; max-width: 100%; height: auto; max-height: clamp(180px, 38vh, 340px); background: var(--panel-2); border: 1px solid var(--line); }
+audio.preview, #a-prev audio { max-width: 100%; }
+
+/* ---- helpers */
+.fit-text { overflow-wrap: anywhere; min-width: 0; }
+.scroll-x { overflow-x: auto; max-width: 100%; }
+.scroll-x > table { min-width: 100%; }
+.field-row { flex-wrap: wrap; }
+
+/* ---- app frame: menu strip on small screens (one rule set; the older ones in style.css are overridden here) */
+@media (max-width: 1100px) { .shell { --side-w: 204px; } }
+@media (max-width: 900px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .side { position: static; height: auto; width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+          padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side .brand { padding: 0; } .side .resizer { display: none; }
+  .side nav { order: 3; flex: 1 1 100%; display: flex; flex-direction: row; flex-wrap: nowrap; gap: 4px; overflow-x: auto; overflow-y: hidden; padding-bottom: 4px; }
+  .side nav .sec { display: none; } .side nav a { flex: none; white-space: nowrap; }
+  .side-foot { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px 14px; border: 0; padding: 0; margin-left: auto; }
+  .top { position: static; padding: 10px 14px; gap: 8px; flex-wrap: wrap; } .top h1 { font-size: 17px; min-width: 0; }
+  .top-right { gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .page { padding: 14px 12px 48px; }
+}
+@media (max-width: 480px) { #who { display: none; } .field-row { grid-template-columns: minmax(0, 1fr); } }
+label.switch { max-width: 100%; white-space: normal; }

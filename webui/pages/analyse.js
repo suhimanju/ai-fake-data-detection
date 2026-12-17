@@ -35,8 +35,8 @@ async function pageAnalyse(el) {
   });
   const loadHistory = guard(async () => {
     const h = await api("/analyses?limit=10");
-    $("#a-hist").innerHTML = `<h2>Recent analyses</h2>` + (h.length ? `<table><tr><th>File</th><th>Type</th><th>p_fake</th><th>Verdict</th><th>When</th></tr>${h.map((x) =>
-      `<tr><td><a href="#" data-a="${x.analysis_id}">${esc(x.filename)}</a></td><td>${esc(x.data_type)}</td><td>${fmt(x.p_fake, 2)}</td><td>${verdictPill(x.verdict)}</td><td class="small">${esc(x.created)}</td></tr>`).join("")}</table>` : `<div class="empty">None yet</div>`);
+    $("#a-hist").innerHTML = `<h2>Recent analyses</h2>` + (h.length ? `<div class="tbl-wrap scroll-x"><table><tr><th>File</th><th>Type</th><th>p_fake</th><th>Verdict</th><th>When</th></tr>${h.map((x) =>
+      `<tr><td><a href="#" data-a="${x.analysis_id}">${esc(x.filename)}</a></td><td>${esc(x.data_type)}</td><td>${fmt(x.p_fake, 2)}</td><td>${verdictPill(x.verdict)}</td><td class="small">${esc(x.created)}</td></tr>`).join("")}</table></div>` : `<div class="empty">None yet</div>`);
     $$("[data-a]", $("#a-hist")).forEach((a) => a.onclick = guard(async (e) => { e.preventDefault(); showAnalysis(await api(`/analyses/${a.dataset.a}`), $("#a-res")); }));
   });
   loadHistory();
