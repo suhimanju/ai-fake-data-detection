@@ -208,3 +208,16 @@ Fixed in 3.5.5 (file counts are remembered). The first visit after an import cou
 | "not enough free disk space to extract" | Free space on the drive that holds the app's `data` folder, or use a Partial import. |
 | A file inside an archive is missing | Entries with `..`, absolute paths or links are skipped for safety (the log says how many). Files that are not pictures, videos, audio, text or label files are not extracted. |
 | A `.gz` file is ignored | A single-file `.gz` needs the inner name in its own name (`clip.mp4.gz`), so the app knows what it holds. |
+
+
+## Use a model that is already on this computer
+Models page -> **Add local model...** -> **Browse...** and click through the folders to the model folder (or type the path) -> **Select** -> **Add to list**. A parent folder with several models lists them all.
+A model folder holds `config.json` and `model.safetensors` (or `pytorch_model.bin` with PyTorch 2.6 or newer). The kind (CLIP, wav2vec 2.0, GPT-2) is read from `config.json`.
+* By default the folder is used **where it is**: nothing is copied, changed or deleted, and the model works offline. Remove only takes it off the list.
+* Tick "Copy it into the app's model store" to make the app keep its own copy.
+* In Docker the folder must be mounted into the container (add a volume in `docker-compose.yml`) and typed as the path inside the container.
+* From a terminal: `python -m tools.model_tool scan "D:\models"` and `python -m tools.model_tool add-local "D:\models\my-clip" --id my-clip [--copy] [--default]`.
+* API: `POST /api/v1/models/local/scan` and `POST /api/v1/models/local` (admin).
+
+## Delete a downloaded model
+Pretrained models page -> **Delete downloaded copy**. It removes the copy in `model_store` (and, if you tick the box, the Hugging Face cache copy). If a trained detector was made with that model, the dialog warns you: that detector needs the model to score new files, so download it again first. A folder you added with *Add local model* is never deleted, only removed from the list. API: `DELETE /api/v1/models/{id}/local?include_cache=true&force=true`.

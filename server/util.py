@@ -77,3 +77,38 @@ def read_json(path: Path, default=None):
 
 def not_found(what: str):
     raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found")
+
+
+_WIN = re.compile(r"(?<![\w])[A-Za-z]:[\\/](?:[^\s\"'|,;<>*?]*[\\/])*([^\s\"'|,;<>*?\\/]*)")
+_NIX = re.compile(r"(?<![\w.:/~-])/(?:[\w.@+ -]+/)+([\w.@+-]+)|(?<![\w.:/~-])~/(?:[\w.@+ -]+/)*([\w.@+-]+)")
+
+
+_REL = re.compile(r"(?<![\w./:~-])(?:data|models|model_store|outputs|server_data\w*|workspace|imports|secrets|configs|uploads|jobs)[\\/](?:[\w.@+-]+[\\/])*([\w.@+-]+)")
+
+
+def redact_paths(text):
+    """Hide where things are on the server. Folders are replaced by a marker and only the file name is kept
+    ("C:\\Users\\me\\data\\clip.mp4" -> "<folder>/clip.mp4"). Web addresses are left alone."""
+    if not isinstance(text, str) or not text:
+        return text
+    from .config import get_server_settings
+    try:
+        root = str(Path(__file__).resolve().parent.parent)
+        for r in sorted({root, root.replace("\\", "/"), str(get_server_settings().data_dir)}, key=len, reverse=True):
+            if r and len(r) > 3:
+                text = text.replace(r + "/", "").replace(r + "\\", "").replace(r, "<app>")
+    except Exception:  # noqa: BLE001 - redaction must never break a response
+        pass
+    text = _WIN.sub(lambda m: f"<folder>/{m.group(1)}" if m.group(1) else "<folder>", text)
+    text = _NIX.sub(lambda m: f"<folder>/{m.group(1) or m.group(2)}", text)
+    return _REL.sub(lambda m: f"<folder>/{m.group(1)}", text)
+
+
+def redact_deep(obj):
+    if isinstance(obj, str):
+        return redact_paths(obj)
+    if isinstance(obj, list):
+        return [redact_deep(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: redact_deep(v) for k, v in obj.items()}
+    return obj

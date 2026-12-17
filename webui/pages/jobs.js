@@ -1,6 +1,11 @@
 /* Page: Jobs (and the job table used by Home)
    Part of the browser client (no build step: plain scripts, loaded in the order listed in index.html). */
 "use strict";
+/* time left for a running job in a list, from how long it has run and how far it is (rough: the queue wait is included) */
+function rowEta(j) {
+  const t0 = Date.parse((j.created || "").replace(" ", "T")); if (!t0) return "";
+  const el = (Date.now() - t0) / 1000; return "about " + fmtDur(el * (1 - j.progress) / j.progress) + " left";
+}
 /* names people read: one place for every job kind and status, written in sentence case */
 const JOB_LABEL = { prediction: "Prediction run", training: "Training", data_sort: "Sorting data", data_import: "Data import", kaggle_import: "Kaggle download",
   model_download: "Model download", model_import: "Model import", report_export: "Report export", robustness: "Robustness check" };
@@ -30,7 +35,7 @@ function jobTable(jobs, full) {
     const pct = Math.round(100 * (j.progress || 0)), live = ["queued", "running"].includes(j.status);
     return `<tr class="clickrow" data-href="${open(j)}"><td><a href="${open(j)}"><b>${esc(jobName(j.kind))}</b></a> ${typePill(j)}<div class="muted small">${esc(jobWhat(j)) || esc(j.id)}</div></td>
     <td>${pill(STATUS_LABEL[j.status] || sentence(j.status), STATUS[j.status])}</td>
-    <td class="prog"><div class="bar ${j.status === "failed" ? "bad" : ""}"><i style="width:${pct}%"></i></div><div class="muted small">${j.status === "queued" ? esc(j.step || "Waiting in line") : `${pct}%${j.step && live ? " · " + esc(j.step) : ""}`}</div></td>
+    <td class="prog"><div class="bar ${j.status === "failed" ? "bad" : ""}"><i style="width:${pct}%"></i></div><div class="muted small">${j.status === "queued" ? esc(j.step || "Waiting in line") : `${pct}%${j.step && live ? " · " + esc(j.step) : ""}${j.status === "running" && j.progress > 0.03 && j.created ? " · " + rowEta(j) : ""}`}</div></td>
     <td class="small" title="${esc(j.created)}">${ago(j.created)}</td>${full ? `<td class="small">${took(j)}</td><td class="small">${esc(j.user || "")}</td>` : ""}
     <td class="end">${live ? act("Watch", open(j), "eye", "live primary") : act("Details", open(j), "list")}</td></tr>`; }).join("")}</tbody></table>`;
 }

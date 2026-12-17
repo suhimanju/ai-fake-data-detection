@@ -1025,3 +1025,93 @@ def test_large_report_tables_are_written_quickly_and_correctly(tmp_path):
     assert len(tb.rows) == 3001 and tb.rows[1].cells[0].text == "f0&<.jpg"
     from pptx import Presentation
     assert len(Presentation(str(tmp_path / "a.pptx")).slides) < 40
+
+
+def test_models_already_on_this_computer_can_be_added(client, admin, tmp_path):
+    """Point to a downloaded model folder: it joins the list, works offline, and the app never deletes the original."""
+    import json as _json
+    from aivd import model_registry as _mr
+    for _id in ("my-clip", "my-gpt"):                  # a failed earlier run must not leave entries behind
+        _mr.remove_custom(_id)
+    root = tmp_path / "models"
+    for name, mt in (("my-clip", "clip"), ("my-gpt", "gpt2")):
+        d = root / name
+        d.mkdir(parents=True)
+        (d / "config.json").write_text(_json.dumps({"model_type": mt}))
+        (d / "model.safetensors").write_bytes(b"x" * 100)
+    (root / "empty").mkdir()
+    (root / "empty" / "config.json").write_text("{}")
+    sc = client.post(f"{API}/models/local/scan", headers=admin, json={"folder": str(root)}).json()
+    got = {f["id"]: f for f in sc["found"]}
+    assert got["my-clip"]["family"] == "clip" and got["my-clip"]["ok"] and got["my-gpt"]["family"] == "gpt2"
+    assert not got["empty"]["ok"]
+    r = client.post(f"{API}/models/local", headers=admin, json={"folder": str(root / "my-clip"), "mode": "link"})
+    assert r.status_code == 201, r.text
+    m = client.get(f"{API}/models/my-clip", headers=admin).json()
+    assert m["downloaded"] and m["local_dir"] == str((root / "my-clip").resolve()) and m["family"] == "clip"
+    assert "video" in m["data_types"] and not m["repo"]
+    assert client.post(f"{API}/models/local", headers=admin, json={"folder": str(root / "my-clip")}).status_code == 409
+    assert client.post(f"{API}/models/local", headers=admin, json={"folder": str(root / "empty")}).status_code == 400
+    assert client.post(f"{API}/models/local", headers=admin, json={"folder": str(tmp_path / "nope")}).status_code == 400
+    from aivd import model_registry as mr
+    assert mr.resolve("my-clip", "auto") == str((root / "my-clip").resolve())
+    c = client.post(f"{API}/models/local", headers=admin, json={"folder": str(root / "my-gpt"), "mode": "copy"})
+    assert c.status_code == 201 and client.get(f"{API}/models/my-gpt", headers=admin).json()["downloaded"]
+    assert not client.get(f"{API}/models/my-gpt", headers=admin).json().get("local_dir")
+    # removing never touches the user's own folder
+    assert client.delete(f"{API}/models/my-clip", headers=admin).status_code == 200
+    assert (root / "my-clip" / "model.safetensors").exists()
+    assert client.get(f"{API}/models/my-clip", headers=admin).status_code == 404
+    assert client.delete(f"{API}/models/my-gpt", headers=admin).status_code == 200
+    assert (root / "my-gpt" / "config.json").exists()
+    assert client.get(f"{API}/models/clip-vit-base-patch32", headers=admin).status_code == 200
+
+
+def test_folder_browser_and_deleting_downloaded_models(client, admin, tmp_path, monkeypatch):
+    import json as _json
+    root = tmp_path / "pick"
+    (root / "a-model").mkdir(parents=True)
+    (root / "a-model" / "config.json").write_text("{}")
+    (root / "plain").mkdir()
+    (root / "file.txt").write_text("x")
+    top = client.get(f"{API}/models/local/browse", headers=admin).json()
+    assert top["path"] == "" and top["entries"]
+    r = client.get(f"{API}/models/local/browse", headers=admin, params={"path": str(root)}).json()
+    names = {e["name"]: e for e in r["entries"]}
+    assert set(names) == {"a-model", "plain"} and names["a-model"]["is_model"] and not names["plain"]["is_model"]
+    assert r["parent"] == str(tmp_path)
+    assert client.get(f"{API}/models/local/browse", headers=admin, params={"path": str(root / "file.txt")}).status_code == 400
+    # deleting: the app's own copy goes, the Hugging Face cache copy only when asked
+    from aivd import model_registry as mr
+    hub = tmp_path / "hub"
+    monkeypatch.setenv("HF_HUB_CACHE", str(hub))
+    snap = hub / "models--distilbert--distilgpt2" / "snapshots" / "abc"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    (snap / "model.safetensors").write_bytes(b"x" * 10)
+    sp = mr.store_path("distilgpt2")
+    sp.mkdir(parents=True, exist_ok=True)
+    (sp / "config.json").write_text("{}")
+    (sp / "model.safetensors").write_bytes(b"x" * 10)
+    mr._INFO.clear()
+    assert client.get(f"{API}/models/distilgpt2", headers=admin).json()["downloaded"]
+    d = client.delete(f"{API}/models/distilgpt2/local", headers=admin)
+    assert d.status_code == 200 and not sp.exists() and (hub / "models--distilbert--distilgpt2").exists()
+    d = client.delete(f"{API}/models/distilgpt2/local", headers=admin, params={"include_cache": "true"})
+    assert d.status_code == 200 and not (hub / "models--distilbert--distilgpt2").exists()
+    assert client.get(f"{API}/models/distilgpt2", headers=admin).status_code == 200      # the catalogue entry stays
+
+
+def test_zz_job_logs_show_progress_but_never_server_folders(client, admin):
+    from pathlib import Path
+    from server.util import redact_paths
+    root = str(Path(__file__).resolve().parent.parent)
+    assert root not in redact_paths(f"loading {root}/models/video/detector.joblib from C:\\Users\\me\\Downloads\\x\\clip.mp4")
+    out = redact_paths("see https://huggingface.co/openai/clip and /var/data/uploads/a.zip and D:\\data\\b.mp4")
+    assert "https://huggingface.co/openai/clip" in out and "/var/data" not in out and "D:\\" not in out and "a.zip" in out
+    jobs_ = client.get(f"{API}/jobs", headers=admin, params={"limit": 20}).json()
+    assert jobs_
+    for j in jobs_:
+        text = client.get(f"{API}/jobs/{j['id']}/log", headers=admin).json()["text"]
+        assert root not in text and not any(l.startswith("$ ") for l in text.splitlines())
+        assert root not in str(j.get("params")) + str(j.get("error"))

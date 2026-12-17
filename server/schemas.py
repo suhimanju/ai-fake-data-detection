@@ -218,6 +218,21 @@ class ModelImport(BaseModel):
                         examples=["C:/Users/me/Downloads/clip-vit-base-patch32"])
 
 
+class LocalModel(BaseModel):
+    folder: str = Field(description="folder on the computer that runs the app, with config.json and the weights",
+                        examples=["C:/Users/me/Downloads/models/clip-vit-base-patch32"])
+    id: Optional[str] = Field(None, description="short id for the list (default: the folder name)")
+    label: Optional[str] = None
+    family: Optional[Literal["clip", "wav2vec2", "gpt2"]] = Field(None, description="what kind of model it is (default: read from config.json)")
+    data_types: Optional[list[DataType]] = None
+    mode: Literal["link", "copy"] = Field("link", description="link = use the folder where it is (nothing copied or deleted); copy = copy it into model_store")
+    default: bool = Field(False, description="use it by default for its data types")
+
+
+class LocalScan(BaseModel):
+    folder: str = Field(description="a folder that holds one or more model folders", examples=["C:/Users/me/Downloads/models"])
+
+
 class CustomModel(BaseModel):
     id: str = Field(examples=["clip-vit-base-patch32-laion"])
     label: str

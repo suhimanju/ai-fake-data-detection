@@ -208,12 +208,34 @@ function dropZone(el, target, onDone, accept = "", confirm = null) {
 }
 
 /* ------------------------------------------------------------------ jobs */
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + " s";
+  const m = Math.floor(sec / 60), r = sec % 60;
+  if (m < 60) return m + " min" + (r ? " " + String(r).padStart(2, "0") + " s" : "");
+  const h = Math.floor(m / 60); return h + " h " + String(m % 60).padStart(2, "0") + " min";
+}
+/* Percentage and time left, worked out from how fast the job has moved so far (smoothed, so the number does not jump). */
+function makeEta() {
+  let t0 = null, p0 = 0, last = null;
+  return (j) => {
+    const p = j.progress || 0, now = Date.now() / 1000;
+    if (j.status !== "running") { t0 = null; last = null; return null; }
+    if (t0 === null || p < p0) { t0 = now; p0 = p; last = null; return null; }
+    if (p - p0 < 0.01 || now - t0 < 4) return last;
+    const eta = (now - t0) * (1 - p) / (p - p0);
+    last = last === null ? eta : last * 0.7 + eta * 0.3;
+    return last;
+  };
+}
 async function followJob(jobId, el, onFinish) {
   let offset = 0;
-  el.innerHTML = `<div class="spread"><div class="row"><b id="jstep">Starting…</b> <span id="jstat"></span></div>
+  const eta = makeEta(), started = Date.now();
+  el.innerHTML = `<div class="jhead"><div class="jpct"><b id="jpct">0%</b></div><div class="grow"><div class="row"><b id="jstep">Starting…</b> <span id="jstat"></span></div>
+      <div class="muted small" id="jtime">Waiting to start…</div></div>
     <div class="row">${location.hash.startsWith("#/jobs") ? "" : `<a class="btn sm ghost" href="#/jobs/${jobId}" title="Open this job in the Jobs page">Open in Jobs ↗</a>`}<button class="btn sm danger" id="jcancel">Cancel</button></div></div>
-    <div class="bar" style="margin:10px 0"><i id="jbar" style="width:0"></i></div>
-    <details open><summary>Log</summary><div class="log" id="jlog"></div></details>`;
+    <div class="bar big live" style="margin:10px 0"><i id="jbar" style="width:0"></i></div>
+    <details><summary>Log</summary><div class="log" id="jlog"></div></details>`;
   $("#jcancel", el).onclick = guard(async () => { await api(`/jobs/${jobId}/cancel`, { method: "POST" }); toast("Cancelled"); });
   const tick = async () => {
     try {
@@ -221,10 +243,16 @@ async function followJob(jobId, el, onFinish) {
       const lg = await api(`/jobs/${jobId}/log?offset=${offset}`);
       offset = lg.offset;
       if (lg.text) { const box = $("#jlog", el); if (!box) return; box.textContent += lg.text; box.scrollTop = box.scrollHeight; }
-      $("#jbar", el).style.width = (100 * (j.progress || 0)).toFixed(1) + "%";
+      if (!$("#jbar", el)) return;
+      const pct = 100 * (j.progress || 0), e = eta(j), done = ["succeeded", "failed", "cancelled"].includes(j.status);
+      $("#jbar", el).style.width = (done && j.status === "succeeded" ? 100 : pct).toFixed(1) + "%";
+      $("#jpct", el).textContent = (done && j.status === "succeeded" ? 100 : Math.floor(pct)) + "%";
       $("#jstep", el).textContent = j.step || j.kind;
-      $("#jstat", el).innerHTML = pill(j.status, STATUS[j.status]);
-      if (["succeeded", "failed", "cancelled"].includes(j.status)) {
+      $("#jstat", el).innerHTML = pill(STATUS_LABEL ? (STATUS_LABEL[j.status] || j.status) : j.status, STATUS[j.status]);
+      $("#jtime", el).textContent = j.status === "queued" ? "Waiting in line…" : done ? (j.status === "succeeded" ? "Finished" : j.status === "failed" ? "Stopped with an error" : "Cancelled")
+        : `${fmtDur((Date.now() - started) / 1000)} elapsed · ${e === null ? "working out the time left…" : "about " + fmtDur(e) + " left"}`;
+      $("#jbar", el).parentElement.classList.toggle("live", j.status === "running");
+      if (done) {
         $("#jcancel", el).remove();
         if (j.status === "failed") toast(`Job failed: ${(j.error || "").slice(0, 300)}`, "bad");
         else if (j.status === "succeeded") toast("Finished", "ok");

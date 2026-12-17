@@ -23,3 +23,5 @@ secrets/*
 !secrets/.keep
 data/downloads/
 data/evidence_cache/
+
+_to_delete/

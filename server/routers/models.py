@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from aivd import model_auth, model_registry
 
 from .. import jobs, security
-from ..schemas import (CustomModel, DataType, Job, Message, ModelAccessTest, ModelAccessUpdate, ModelImport)
+from ..schemas import (CustomModel, DataType, Job, LocalModel, LocalScan, Message, ModelAccessTest, ModelAccessUpdate,
+                       ModelImport)
 
 router = APIRouter(prefix="/models", tags=["Pretrained models"])
 
@@ -55,6 +56,34 @@ def access_test(body: ModelAccessTest | None = None, user=Depends(security.admin
     return model_auth.test(body.model_id, body.data_type)
 
 
+@router.get("/local/browse", summary="Folder picker: list the folders at a path on the computer that runs the app (empty path = drives and shortcuts)")
+def browse_local(path: str = "", user=Depends(security.admin_user)):
+    try:
+        return model_registry.browse(path)
+    except (FileNotFoundError, PermissionError) as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+
+
+@router.post("/local/scan", summary="Look for model folders (config.json + weights) inside a folder on this computer")
+def scan_local(body: LocalScan, user=Depends(security.admin_user)):
+    found = model_registry.scan_folder(body.folder)
+    return {"folder": body.folder, "found": found,
+            "message": f"{len(found)} model folder(s) found" if found else "no model folder found here (a model folder holds config.json and model.safetensors)"}
+
+
+@router.post("/local", status_code=201, summary="Add a model that is already on this computer to the list (use it in place, or copy it)")
+def add_local(body: LocalModel, user=Depends(security.admin_user)):
+    try:
+        model_registry.register_local(body.id or "", body.folder, body.family, body.label, body.data_types, body.mode, body.default)
+    except KeyError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e).strip("'\""))
+    except (ValueError, FileNotFoundError, RuntimeError) as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+    from .. import audit
+    audit.log("model.add_local", user["username"], body.id or body.folder, detail=f"mode={body.mode}")
+    return _one(model_registry._slug(body.id or model_registry.inspect_folder(body.folder)["name"]))
+
+
 @router.get("/{model_id}", summary="One pretrained model")
 def get_model(model_id: str, user=Depends(security.current_user)):
     return _one(model_id)
@@ -94,11 +123,20 @@ def import_model(model_id: str, body: ModelImport | None = None, user=Depends(se
                       user["username"])
 
 
-@router.delete("/{model_id}/local", response_model=Message, summary="Delete the local copy (the catalogue entry stays)")
-def delete_local(model_id: str, user=Depends(security.admin_user)):
-    _one(model_id)
-    gone = model_registry.remove_local(model_id)
-    return {"message": "local copy deleted" if gone else "there was no local copy"}
+@router.delete("/{model_id}/local", response_model=Message,
+               summary="Delete the downloaded/imported copy (optionally the Hugging Face cache copy too). A folder used in place is only unlinked, never deleted")
+def delete_local(model_id: str, include_cache: bool = False, force: bool = False, user=Depends(security.admin_user)):
+    m = _one(model_id)
+    users = model_registry.used_by(model_id)
+    if users and not force and not m.get("local_dir"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"the trained {', '.join(users)} detector was made with {model_id} and needs it to score new files. "
+                            "Delete it anyway with force=true (the detector then has to be trained again or the model downloaded again).")
+    r = model_registry.delete_copies(model_id, include_cache)
+    from .. import audit
+    audit.log("model.delete_local", user["username"], model_id, detail=f"freed={r['freed_mb']}MB cache={include_cache}")
+    if r.get("unlinked") is not None and "unlinked" in r:
+        return {"message": "the folder was removed from the list; its files were not touched"}
+    return {"message": (f"deleted {', '.join(r['deleted'])}, freed {r['freed_mb']} MB" if r["deleted"] else "there was no local copy")}
 
 
 @router.post("", status_code=201, summary="Add another Hugging Face model to the catalogue")
@@ -115,6 +153,9 @@ def add_model(body: CustomModel, user=Depends(security.admin_user)):
 @router.delete("/{model_id}", response_model=Message, summary="Remove a model you added from the catalogue")
 def remove_model(model_id: str, user=Depends(security.admin_user)):
     m = _one(model_id)
+    if m.get("local_dir"):
+        model_registry.unlink_local(model_id)
+        return {"message": f"{model_id} removed from the list; the folder {m['local_dir']} was not touched"}
     if not m.get("custom"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "only models added through the API can be removed; "
                             "built-in ones can be edited in configs/models.json")

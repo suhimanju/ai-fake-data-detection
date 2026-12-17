@@ -237,7 +237,19 @@ def _run(job_id: str, cmd: list[str], env_extra: dict, pre=None):
         tail = log_text(job_id)[0].strip().splitlines()[-6:]
         job.update(status="failed", error=" | ".join(tail) or f"exit code {code}", exit_code=code, step="failed")
     job["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    _set(job_id, **{k: job.get(k) for k in ("status", "progress", "step", "error", "finished", "exit_code")})
+    fields = {k: job.get(k) for k in ("status", "progress", "step", "error", "finished", "exit_code")}
+    if job.get("kind") == "prediction" and (job.get("params") or {}).get("formats"):
+        # the report export is started by a listener and its id is stored on the job: show "succeeded" only after that,
+        # so a page that reads the finished job always finds the report id
+        job = {**(get(job_id) or job), **fields}
+        for fn in _listeners:
+            try:
+                fn(job)
+            except Exception as e:  # noqa: BLE001
+                print(f"[warning] job listener failed: {e}")
+        _set(job_id, **fields)
+        return
+    _set(job_id, **fields)
     job = get(job_id)
     for fn in _listeners:
         try:

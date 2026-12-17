@@ -29,6 +29,14 @@ def main():
     i = sub.add_parser("import")
     i.add_argument("model_id")
     i.add_argument("folder", nargs="?", help="folder with config.json and weights (default: the Hugging Face cache)")
+    lc = sub.add_parser("add-local", help="add a model that is already on this computer (a folder with config.json and weights) to the list")
+    lc.add_argument("folder")
+    lc.add_argument("--id", default="")
+    lc.add_argument("--family", choices=["clip", "wav2vec2", "gpt2"], default=None, help="default: read from config.json")
+    lc.add_argument("--copy", action="store_true", help="copy it into model_store (default: use the folder where it is)")
+    lc.add_argument("--default", action="store_true", help="use it by default for its data types")
+    sc = sub.add_parser("scan", help="list the model folders inside a folder")
+    sc.add_argument("folder")
     au = sub.add_parser("auto", help="download every recommended model that is missing (CLIP, wav2vec 2.0, GPT-2)")
     au.add_argument("--only", default="", help="comma separated model ids (default: the recommended ones)")
     r = sub.add_parser("remove")
@@ -44,6 +52,12 @@ def main():
                 model_registry.download(a.model_id)
             elif model_registry.check_and_prepare(a.model_id, True) == "missing":
                 raise RuntimeError(f"{a.model_id} could not be made available (see the messages above)")
+        elif a.cmd == "scan":
+            for f in model_registry.scan_folder(a.folder):
+                print(f"{f['id']:30s} {f['family'] or '?':9s} {'OK' if f['ok'] and not f['problem'] else f['problem']:30s} {f['folder']}")
+        elif a.cmd == "add-local":
+            m = model_registry.register_local(a.id, a.folder, a.family, None, None, "copy" if a.copy else "link", a.default)
+            print(f"[ok] added {m['id']} ({m['family']}, {', '.join(m['data_types'])})")
         elif a.cmd == "auto":
             ids = [x for x in a.only.split(",") if x] or model_registry.auto_models()
             todo = [m for m in ids if not model_registry.is_local(m)]

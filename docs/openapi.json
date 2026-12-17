@@ -2995,6 +2995,140 @@
         ]
       }
     },
+    "/api/v1/models/local/browse": {
+      "get": {
+        "tags": [
+          "Pretrained models"
+        ],
+        "summary": "Folder picker: list the folders at a path on the computer that runs the app (empty path = drives and shortcuts)",
+        "operationId": "browse_local_api_v1_models_local_browse_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/local/scan": {
+      "post": {
+        "tags": [
+          "Pretrained models"
+        ],
+        "summary": "Look for model folders (config.json + weights) inside a folder on this computer",
+        "operationId": "scan_local_api_v1_models_local_scan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalScan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/models/local": {
+      "post": {
+        "tags": [
+          "Pretrained models"
+        ],
+        "summary": "Add a model that is already on this computer to the list (use it in place, or copy it)",
+        "operationId": "add_local_api_v1_models_local_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalModel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/models/{model_id}": {
       "get": {
         "tags": [
@@ -3283,7 +3417,7 @@
         "tags": [
           "Pretrained models"
         ],
-        "summary": "Delete the local copy (the catalogue entry stays)",
+        "summary": "Delete the downloaded/imported copy (optionally the Hugging Face cache copy too). A folder used in place is only unlinked, never deleted",
         "operationId": "delete_local_api_v1_models__model_id__local_delete",
         "security": [
           {
@@ -3298,6 +3432,26 @@
             "schema": {
               "type": "string",
               "title": "Model Id"
+            }
+          },
+          {
+            "name": "include_cache",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Cache"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
             }
           }
         ],
@@ -5168,6 +5322,7 @@
           "Jobs"
         ],
         "summary": "The job's log; pass offset to get only the new part",
+        "description": "Progress only, for everyone (administrators too): server folders and the start command are never shown.\nThe full log stays in the server's jobs folder for whoever maintains the server.",
         "operationId": "get_log_api_v1_jobs__job_id__log_get",
         "security": [
           {
@@ -6025,6 +6180,116 @@
           "ref"
         ],
         "title": "KaggleIn"
+      },
+      "LocalModel": {
+        "properties": {
+          "folder": {
+            "type": "string",
+            "title": "Folder",
+            "description": "folder on the computer that runs the app, with config.json and the weights",
+            "examples": [
+              "C:/Users/me/Downloads/models/clip-vit-base-patch32"
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "short id for the list (default: the folder name)"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clip",
+                  "wav2vec2",
+                  "gpt2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family",
+            "description": "what kind of model it is (default: read from config.json)"
+          },
+          "data_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "video",
+                    "image",
+                    "audio",
+                    "text"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Types"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "link",
+              "copy"
+            ],
+            "title": "Mode",
+            "description": "link = use the folder where it is (nothing copied or deleted); copy = copy it into model_store",
+            "default": "link"
+          },
+          "default": {
+            "type": "boolean",
+            "title": "Default",
+            "description": "use it by default for its data types",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "folder"
+        ],
+        "title": "LocalModel"
+      },
+      "LocalScan": {
+        "properties": {
+          "folder": {
+            "type": "string",
+            "title": "Folder",
+            "description": "a folder that holds one or more model folders",
+            "examples": [
+              "C:/Users/me/Downloads/models"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "folder"
+        ],
+        "title": "LocalScan"
       },
       "LoginRequest": {
         "properties": {

@@ -47,8 +47,20 @@ def get(model_id: str) -> dict:
     return {"id": model_id, **cat[model_id]}
 
 
-def local_path(model_id: str) -> Path:
+def store_path(model_id: str) -> Path:
+    """Where the app keeps its OWN copy (download or import)."""
     return store_dir() / model_id
+
+
+def linked_dir(model_id: str) -> Path | None:
+    """A model folder registered 'in place' (Models page -> Use a model from this computer): used where it is, never
+    copied, never changed and never deleted by the app."""
+    d = catalog().get(model_id, {}).get("local_dir")
+    return Path(d) if d else None
+
+
+def local_path(model_id: str) -> Path:
+    return linked_dir(model_id) or store_path(model_id)
 
 
 def _torch_allows_bin() -> bool:
@@ -150,6 +162,8 @@ def folder_size_mb(p: Path) -> float:
 
 
 def hf_cache_path(model_id: str) -> Path | None:
+    if not catalog().get(model_id, {}).get("repo"):
+        return None
     """The copy Hugging Face already keeps in its own cache (from an earlier online use), if any."""
     repo = get(model_id)["repo"]
     roots = [os.environ.get("HF_HUB_CACHE"),
@@ -162,6 +176,103 @@ def hf_cache_path(model_id: str) -> Path | None:
                 if (snap / "config.json").exists() and usable_weights(snap)[0] is not None:
                     return snap
     return None
+
+
+def _hf_roots() -> list[Path]:
+    roots = [os.environ.get("HF_HUB_CACHE"),
+             os.path.join(os.environ["HF_HOME"], "hub") if os.environ.get("HF_HOME") else None,
+             os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")]
+    return [Path(r) for r in roots if r]
+
+
+def hf_cache_folder(model_id: str) -> Path | None:
+    """The whole 'models--org--name' folder Hugging Face keeps for this model (None when there is none)."""
+    repo = catalog().get(model_id, {}).get("repo")
+    if not repo:
+        return None
+    for r in _hf_roots():
+        d = r / ("models--" + repo.replace("/", "--"))
+        if d.is_dir():
+            return d
+    return None
+
+
+def used_by(model_id: str) -> list[str]:
+    """Data types whose trained detector was made with this model (it needs the model again to score new files)."""
+    from .config import get_settings
+
+    def read_json(path, default=None):
+        try:
+            return json.loads(Path(path).read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return default
+    s = get_settings()
+    out = []
+    for t in s.enabled_modalities:
+        d = s.models_dir_for(t)
+        if (d / "detector.joblib").exists() and ((read_json(d / "model_card.json", {}) or {}).get("pretrained_model") or {}).get("id") == model_id:
+            out.append(t)
+    return out
+
+
+def delete_copies(model_id: str, include_cache: bool = False) -> dict:
+    """Delete the downloaded/imported copy in model_store, and optionally the Hugging Face cache copy.
+    A folder registered in place is only forgotten (never deleted). Returns what was freed."""
+    freed, what = 0.0, []
+    if linked_dir(model_id):
+        unlink_local(model_id)
+        return {"freed_mb": 0.0, "deleted": [], "unlinked": str(linked_dir(model_id) or "")}
+    p = store_path(model_id)
+    if p.exists():
+        freed += folder_size_mb(p)
+        shutil.rmtree(p)
+        what.append("model_store")
+    if include_cache:
+        c = hf_cache_folder(model_id)
+        if c is not None:
+            freed += folder_size_mb(c)
+            shutil.rmtree(c, ignore_errors=True)
+            what.append("huggingface_cache")
+    _INFO.clear()
+    return {"freed_mb": round(freed, 1), "deleted": what}
+
+
+def browse(path: str = "") -> dict:
+    """Folders on the computer that runs the app, for the folder picker. Only folder names are listed, never file contents."""
+    import string
+    if not path:
+        roots = []
+        home = Path.home()
+        for name in ("Downloads", "Documents", "Desktop", "models"):
+            if (home / name).is_dir():
+                roots.append({"name": name, "path": str(home / name), "is_model": False, "kind": "shortcut"})
+        roots.insert(0, {"name": "Home", "path": str(home), "is_model": False, "kind": "shortcut"})
+        if os.name == "nt":
+            for L in string.ascii_uppercase:
+                if os.path.exists(f"{L}:\\"):
+                    roots.append({"name": f"{L}:\\", "path": f"{L}:\\", "is_model": False, "kind": "drive"})
+        else:
+            roots.append({"name": "/", "path": "/", "is_model": False, "kind": "drive"})
+        return {"path": "", "parent": None, "entries": roots, "is_model": False, "truncated": False}
+    p = Path(path).expanduser()
+    if not p.is_dir():
+        raise FileNotFoundError(f"{p} is not a folder on this computer")
+    entries, trunc = [], False
+    try:
+        for e in sorted(os.scandir(p), key=lambda x: x.name.lower()):
+            try:
+                if not e.is_dir(follow_symlinks=False) or e.name.startswith(".") or e.name.startswith("$"):
+                    continue
+                entries.append({"name": e.name, "path": e.path, "is_model": os.path.exists(os.path.join(e.path, "config.json")), "kind": "folder"})
+            except OSError:
+                continue
+            if len(entries) >= 500:
+                trunc = True
+                break
+    except PermissionError:
+        raise PermissionError(f"no permission to open {p}")
+    parent = str(p.parent) if p.parent != p else ""
+    return {"path": str(p), "parent": parent, "entries": entries, "is_model": (p / "config.json").exists(), "truncated": trunc}
 
 
 def default_for(data_type: str) -> str | None:
@@ -180,6 +291,7 @@ def models_for(data_type: str | None = None) -> list[dict]:
                     "downloaded": is_local(mid), "local_path": str(local_path(mid)) if is_local(mid) else None,
                     "local_size_mb": local_size_mb(mid) if is_local(mid) else 0.0,
                     "in_huggingface_cache": hf_cache_path(mid) is not None,
+                    "used_by": used_by(mid) if is_local(mid) else [],
                     "problem": weights_problem(mid)})
     return out
 
@@ -193,6 +305,9 @@ def resolve(model_id: str, source: str = "auto") -> str:
             raise FileNotFoundError(f"model '{model_id}' is not in {store_dir()}. Download or import it first "
                                     "(Models page, or POST /api/v1/models/{id}/download).")
         return str(local_path(model_id))
+    if not m.get("repo"):
+        raise FileNotFoundError(f"model '{model_id}' was added from a folder on this computer ({m.get('local_dir', '?')}) "
+                                f"and that folder is not usable now: {weights_problem(model_id) or 'it is missing'}")
     return m["repo"]
 
 
@@ -343,11 +458,14 @@ def download(model_id: str, log=print) -> Path:
     checked for completeness, with two automatic fallbacks per file."""
     from . import model_auth
     m = get(model_id)
+    if m.get("local_dir") or not m.get("repo"):
+        raise RuntimeError(f"{model_id} uses the folder {m.get('local_dir', '(none)')} on this computer; there is nothing to download. "
+                           "Fix the folder, or remove the model from the list.")
     applied = model_auth.apply_env(model_id, (m.get("data_types") or [None])[0])
     log("Signing in: " + (f"using the token from {applied['source']}" if applied["signed_in"] else
                           "no token set (anonymous). If this fails with 401, 403 or 429, set a token: "
                           "Settings -> Model access, or see docs/AUTHENTICATION.md"))
-    dest = local_path(model_id)
+    dest = store_path(model_id)
     dest.mkdir(parents=True, exist_ok=True)
     log(f"Downloading {m['repo']} (about {m.get('approx_size_mb', '?')} MB) into {dest} ...")
     if os.environ.get("AIVD_OFFLINE_TEST") == "1":       # automated tests only: no internet, placeholder files
@@ -454,7 +572,9 @@ def import_folder(model_id: str, folder: str | None = None, log=print) -> Path:
     src = Path(folder).expanduser()
     if not (src / "config.json").exists():
         raise FileNotFoundError(f"{src} has no config.json - point to the folder that holds the model files")
-    dest = local_path(model_id)
+    if linked_dir(model_id):
+        raise RuntimeError(f"{model_id} is used in place from {linked_dir(model_id)}; unlink it first to import a copy")
+    dest = store_path(model_id)
     if dest.exists():
         shutil.rmtree(dest)
     log(f"Copying {src} -> {dest} ...")
@@ -466,7 +586,11 @@ def import_folder(model_id: str, folder: str | None = None, log=print) -> Path:
 
 
 def remove_local(model_id: str) -> bool:
-    p = local_path(model_id)
+    """Delete the app's own copy. A folder registered in place is only forgotten, never deleted."""
+    if linked_dir(model_id):
+        unlink_local(model_id)
+        return True
+    p = store_path(model_id)
     if p.exists():
         shutil.rmtree(p)
         return True
@@ -484,5 +608,119 @@ def add_custom(model_id: str, entry: dict):
 def remove_custom(model_id: str):
     raw = _raw()
     raw["models"].pop(model_id, None)
+    with open(CATALOG_FILE, "w", encoding="utf-8") as f:
+        json.dump(raw, f, indent=2)
+
+
+# ---------------------------------------------------------------- models that are already on this computer
+_TYPE_FAMILY = {"clip": "clip", "wav2vec2": "wav2vec2", "gpt2": "gpt2"}
+_FAMILY_TYPES = {"clip": ["video", "image"], "wav2vec2": ["audio"], "gpt2": ["text"]}
+_FAMILY_LABEL = {"clip": "CLIP (video, image)", "wav2vec2": "wav2vec 2.0 (audio)", "gpt2": "GPT-2 (text)"}
+
+
+def _slug(text: str) -> str:
+    import re
+    return re.sub(r"[^a-z0-9._-]+", "-", text.lower()).strip("-.") or "local-model"
+
+
+def inspect_folder(folder: str) -> dict:
+    """What is in a model folder: ok, the family guessed from config.json, and why it cannot be used."""
+    p = Path(folder).expanduser()
+    out = {"folder": str(p), "ok": False, "family": None, "problem": "", "name": p.name, "size_mb": 0.0}
+    if not p.is_dir():
+        out["problem"] = "this folder does not exist (on the computer that runs the app)"
+        return out
+    cfg = p / "config.json"
+    if not cfg.exists():
+        out["problem"] = "no config.json in this folder"
+        return out
+    try:
+        c = json.loads(cfg.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        out["problem"] = "config.json cannot be read"
+        return out
+    mt = str(c.get("model_type", "")).lower()
+    out["family"] = _TYPE_FAMILY.get(mt) or next((v for k, v in _TYPE_FAMILY.items() if k in mt), None)
+    out["model_type"] = mt
+    w, why = usable_weights(p)
+    out["size_mb"] = folder_size_mb(p)
+    out["problem"] = why if w is None else ("" if out["family"] else
+                                            f"model type '{mt or '?'}' is not one the app can use: choose CLIP, wav2vec 2.0 or GPT-2")
+    out["ok"] = w is not None
+    return out
+
+
+def scan_folder(folder: str, depth: int = 3) -> list[dict]:
+    """Find model folders (config.json + weights) in a folder and below it, e.g. the whole Downloads\\models folder."""
+    root = Path(folder).expanduser()
+    found = []
+    if not root.is_dir():
+        return found
+    base = len(root.parts)
+    for dirpath, dirs, files in os.walk(root):
+        d = Path(dirpath)
+        dirs[:] = [x for x in dirs if not x.startswith(".") and len(d.parts) - base < depth]
+        if "config.json" in files:
+            info = inspect_folder(str(d))
+            info["id"] = _slug(d.name)
+            info["registered"] = any(str(linked_dir(m) or "") == str(d) for m in catalog())
+            found.append(info)
+            dirs[:] = []
+        if len(found) >= 200:
+            break
+    return sorted(found, key=lambda x: x["name"].lower())
+
+
+def register_local(model_id: str, folder: str, family: str | None = None, label: str | None = None,
+                   data_types: list[str] | None = None, mode: str = "link", default: bool = False, log=print) -> dict:
+    """Add a model that is already on this computer to the list.
+    mode 'link': use the folder where it is (nothing is copied, nothing is ever deleted or changed there);
+    mode 'copy': copy it into model_store (then the original can be moved or removed)."""
+    info = inspect_folder(folder)
+    if not info["ok"]:
+        raise ValueError(f"{info['folder']}: {info['problem']}")
+    family = family or info["family"]
+    if family not in _FAMILY_TYPES:
+        raise ValueError("choose what kind of model it is: CLIP, wav2vec 2.0 or GPT-2")
+    model_id = _slug(model_id or info["name"])
+    cat = catalog()
+    if model_id in cat:
+        raise KeyError(f"a model with the id '{model_id}' already exists: choose another id")
+    types = data_types or _FAMILY_TYPES[family]
+    entry = {"label": label or f"{info['name']} (this computer)", "family": family, "repo": "", "data_types": types,
+             "default_for": [], "approx_size_mb": int(info["size_mb"]), "custom": True, "local_only": True,
+             "lecture": "Added from a folder on this computer"}
+    if mode == "copy":
+        add_custom(model_id, entry)
+        try:
+            import_folder(model_id, str(info["folder"]), log)
+        except Exception:
+            remove_custom(model_id)
+            raise
+    else:
+        entry["local_dir"] = str(Path(info["folder"]).resolve())
+        add_custom(model_id, entry)
+        log(f"[ok] {model_id} will be used from {entry['local_dir']} ({info['size_mb']} MB), nothing is copied")
+    if default:
+        raw = _raw()
+        for t in types:
+            for mid, m in raw["models"].items():
+                if t in m.get("default_for", []):
+                    m["default_for"] = [x for x in m["default_for"] if x != t]
+        raw["models"][model_id]["default_for"] = list(types)
+        with open(CATALOG_FILE, "w", encoding="utf-8") as f:
+            json.dump(raw, f, indent=2)
+    return get(model_id)
+
+
+def unlink_local(model_id: str):
+    """Forget a folder registered in place. A model that came only from that folder leaves the list; the files stay."""
+    raw = _raw()
+    m = raw["models"].get(model_id)
+    if not m:
+        return
+    m.pop("local_dir", None)
+    if m.get("local_only"):
+        raw["models"].pop(model_id, None)
     with open(CATALOG_FILE, "w", encoding="utf-8") as f:
         json.dump(raw, f, indent=2)

@@ -2082,6 +2082,102 @@
           }
         },
         {
+          "name": "Folder picker: list the folders at a path on the computer that runs the app (empty path = drives and shortcuts)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/models/local/browse",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "models",
+                "local",
+                "browse"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "path",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Look for model folders (config.json + weights) inside a folder on this computer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/models/local/scan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "models",
+                "local",
+                "scan"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"folder\": \"C:/Users/me/Downloads/models\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Add a model that is already on this computer to the list (use it in place, or copy it)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/models/local",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "models",
+                "local"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"folder\": \"C:/Users/me/Downloads/models/clip-vit-base-patch32\",\n  \"id\": \"\",\n  \"label\": \"\",\n  \"family\": \"clip\",\n  \"data_types\": [\n    \"video\"\n  ],\n  \"mode\": \"link\",\n  \"default\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "One pretrained model",
           "request": {
             "method": "GET",
@@ -2250,7 +2346,7 @@
           }
         },
         {
-          "name": "Delete the local copy (the catalogue entry stays)",
+          "name": "Delete the downloaded/imported copy (optionally the Hugging Face cache copy too). A folder used in place is only unlinked, never deleted",
           "request": {
             "method": "DELETE",
             "header": [],
@@ -2270,7 +2366,18 @@
                   "value": ""
                 }
               ],
-              "query": []
+              "query": [
+                {
+                  "key": "include_cache",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "force",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
             },
             "description": ""
           }
@@ -3340,7 +3447,7 @@
                 }
               ]
             },
-            "description": ""
+            "description": "Progress only, for everyone (administrators too): server folders and the start command are never shown.\nThe full log stays in the server's jobs folder for whoever maintains the server."
           }
         },
         {

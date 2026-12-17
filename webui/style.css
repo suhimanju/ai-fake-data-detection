@@ -429,3 +429,18 @@ td { vertical-align: middle; }
 table.fixed td .pill, table.fixed td a.nowrap { overflow-wrap: normal; }
 td.end .btn, td.nowrap .btn { vertical-align: middle; }
 .stackbar.mini { min-width: 150px; }
+
+/* job progress: big percentage, time left, moving stripes while it runs */
+.jhead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.jpct b { font-size: 28px; font-variant-numeric: tabular-nums; letter-spacing: -.5px; color: var(--accent-strong, var(--accent)); min-width: 3.4ch; display: inline-block; }
+.bar.big { height: 12px; border-radius: 12px; } .bar.big > i { border-radius: 12px; }
+.bar.live > i { background-image: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #ffb36b)), repeating-linear-gradient(45deg, rgba(255,255,255,.28) 0 8px, transparent 8px 16px);
+  background-size: 100% 100%, 32px 32px; animation: jstripes 1s linear infinite; background-blend-mode: soft-light; }
+@keyframes jstripes { to { background-position: 0 0, 32px 0; } }
+@media (prefers-reduced-motion: reduce) { .bar.live > i { animation: none; } }
+
+/* tick-box rows: the box sits left of its words */
+label.chk { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; font-weight: 400; line-height: 1.4; cursor: pointer; }
+label.chk > input[type=checkbox] { margin: 3px 0 0; flex: none; width: 16px; height: 16px; }
+#lm-pick .row { align-items: center; gap: 8px; } #lm-pick .btn.ghost { justify-content: flex-start; }
+label.chk { background: none; padding: 0; border: 0; }
