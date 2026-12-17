@@ -1,0 +1,8 @@
+{
+  "_note": "Where the app finds its sign-in for dataset sources. Only the NAMES of environment variables live here, never a secret.",
+  "kaggle": {
+    "token_env": "KAGGLE_API_TOKEN",
+    "username_env": "KAGGLE_USERNAME",
+    "key_env": "KAGGLE_KEY"
+  }
+}

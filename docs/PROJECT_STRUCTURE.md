@@ -103,3 +103,4 @@ Plain scripts, no build step; `index.html` lists them in load order.
 | `aivd/evidence.py` | Evidence for reports: batched SHAP, heatmaps, snapshot pictures, parallel workers and cache (see ARCHITECTURE.md) |
 
 - `aivd/fsbrowse.py` - lists folders for the folder picker (Windows, macOS, Linux). `server/routers/fs.py` - `GET /fs/browse`. `webui/core/picker.js` - `attachBrowse()`.
+- `configs/data_access.json` - names of the environment variables that hold the Kaggle sign-in (no secrets). `aivd/kaggle.py` - the one place that reads them. `kaggleBox()` in `webui/pages/data.js` - the one Kaggle box used on Datasets, Train, Test and Projects.

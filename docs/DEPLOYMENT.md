@@ -197,3 +197,7 @@ Both are per server process. For several servers, give each its own share of the
 | Kaggle download | yes (token in the environment) | yes (token in `.env`) | yes |
 
 Everything in the first column needs no setup; just start the app as usual (`scripts/start_app.ps1` or `.sh`).
+
+
+## Kaggle sign-in on a server
+Put `KAGGLE_API_TOKEN` (or `KAGGLE_USERNAME` and `KAGGLE_KEY`) in the environment, exactly like `HF_TOKEN`: in Docker in the private `.env` file (`docker-compose.yml` passes it on with `env_file`), on a Linux server in the service's environment file or a secret manager. Never in the image, in git or in `configs/`. Check it in **Settings → Data access**.

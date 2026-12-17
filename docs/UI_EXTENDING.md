@@ -53,3 +53,6 @@ attachBrowse($("#model"), { marker: "config.json", badge: "model", onPick: (path
 Loaded after `style.css`. It deliberately touches only: the evidence inspector (`.insp`, a narrow panel that re-flows by its own width with container queries), the picture preview, and the menu strip under 900 px. Page grids (`.g2/.g3/.g4`, wizards, tables) keep the behaviour from `style.css`; do not add global container rules there (they broke page-specific column layouts once).
 Opt-in helpers: `.rx` (make a box a container), `.auto-grid` with `--min`, `.scroll-x` (wide table scrolls inside its card), `.fit-text`.
 Before changing layout CSS, compare every page with and without the change (a screenshot diff at 1900 / 1300 px, light and dark) and look at the phone width (390 px).
+
+## Kaggle box (reusable)
+`kaggleBox(el, { start(body) -> job, onDone })` in `webui/pages/data.js` draws the Kaggle download box (sign-in state, Check, Download, progress). Give it a function that starts the right import (a dataset or a project) and it behaves the same everywhere.

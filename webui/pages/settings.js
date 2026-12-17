@@ -33,6 +33,23 @@ async function modelAccessCard(el) {
     $("#ma-res", el).innerHTML = (r.checks || [r]).map((c) => `<div class="chk ${c.ok ? "ok" : "bad"}"><span class="ic">${c.ok ? "✓" : "✕"}</span><div>${esc(c.message || c.title || "")}${c.fix ? `<div>→ ${esc(c.fix)}</div>` : ""}</div></div>`).join("");
   });
 }
+/* Data access: how the server signs in to dataset sources (Kaggle). The secret lives in an environment variable only. */
+async function dataAccessCard(el) {
+  const k = await api("/datasets/kaggle/status");
+  el.innerHTML = `<h2>Data access (downloading datasets from Kaggle)</h2>
+    <p class="small muted">The Kaggle token is read from an <b>environment variable</b> on the server, the same way as the Hugging Face token. It is never saved by the app, never shown after you set it and never written to a log. Create it on kaggle.com → Settings → API.</p>
+    <table><tr><th>Source</th><th>Status</th><th>Environment variable</th></tr><tr><td>Kaggle</td>
+      <td>${k.configured ? pill("set · " + k.source + (k.masked ? " · " + k.masked : ""), "ok") : pill("not set", "warn")}</td>
+      <td class="small"><code>${esc(k.env[0])}</code> or <code>${esc(k.env[1])}</code></td></tr></table>
+    <div class="row" style="margin-top:10px"><button class="btn" id="da-test" ${k.configured ? "" : "disabled"}>Test the sign-in</button></div>
+    <div id="da-res" class="small" style="margin-top:10px"></div>
+    <p class="muted small">Windows: <code>$env:KAGGLE_API_TOKEN = "KGAT_…"</code> then start the app from the same window. Docker: put it in the <code>.env</code> file. The variable names can be changed in configs/data_access.json. See docs/KAGGLE.md.</p>`;
+  $("#da-test", el).onclick = guard(async () => {
+    $("#da-res", el).textContent = "Asking Kaggle…";
+    try { const r = await api("/datasets/kaggle/test", { method: "POST" }); $("#da-res", el).innerHTML = `<div class="chk ok"><span class="ic">✓</span><div>${esc(r.message)}</div></div>`; }
+    catch (e) { $("#da-res", el).innerHTML = `<div class="chk bad"><span class="ic">✕</span><div>${esc(e.message)}</div></div>`; }
+  });
+}
 async function guidanceCard(el) {
   const g = await api("/system/training-guidance");
   el.innerHTML = `<h2>Training guidance</h2><p class="small muted">The numbers behind the warnings on the Train page.</p><div class="field-row">

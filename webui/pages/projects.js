@@ -40,7 +40,7 @@ async function pageProject(el, pid) {
           <div class="row" style="margin-top:10px"><select id="pj-ds"></select><button class="btn sm" id="pj-cpds">Copy the dataset into this project</button></div>
           ${isAdmin() ? `<div class="row" style="margin-top:10px"><input id="pj-path" placeholder="C:\\Users\\you\\Downloads\\test_videos  or  /home/you/test.zip" style="flex:1">
           <button class="btn sm" id="pj-inspect">Inspect</button><button class="btn sm" id="pj-import">Import</button></div><div id="pj-ins" class="small"></div>` : ""}
-        </details>
+        </details><div id="pj-kaggle"></div>
         <div class="tbl-wrap" style="margin-top:12px" id="pj-files"></div></div>
       <div class="card"><h2>2. Run predictions and export reports</h2>
         <p class="muted small">Scores every file (ZIPs are unpacked), writes <b>predictions.csv</b> and exports the report in the formats you choose.</p>
@@ -71,6 +71,7 @@ async function pageProject(el, pid) {
   $("#pj-cpds").onclick = guard(async () => { if (!$("#pj-ds").value) throw new Error("create a dataset first"); const r = await api(`/projects/${pid}/import`, { method: "POST", body: { source: "dataset", dataset: $("#pj-ds").value } }); toast(`Added ${r.added.length} files`, "ok"); refresh(); });
   if (isAdmin()) {
     attachBrowse($("#pj-path"), { files: true });
+    kaggleBox($("#pj-kaggle"), { start: (body) => api(`/projects/${pid}/kaggle`, { method: "POST", body: { ref: body.ref, all_files: body.all_files, max_per_class: body.max_per_class } }), onDone: refresh });
     $("#pj-inspect").onclick = guard(async () => { $("#pj-ins").innerHTML = inspectHtml(await api("/datasets/inspect", { method: "POST", body: { path: $("#pj-path").value, labelled: false } })); });
     $("#pj-import").onclick = guard(async () => {
       const j = await api(`/projects/${pid}/import`, { method: "POST", body: { source: "path", path: $("#pj-path").value } });

@@ -5,6 +5,7 @@ There are **two different sign-ins** in this app. People often mix them up, so r
 | | What it is for | Who uses it | Where you set it up |
 |---|---|---|---|
 | **A. Signing in to the app** | Who may open the web app, the API and the command-line client | You and your team | [Section 1](#1-signing-in-to-the-app) (password, registration, Google sign-in, API token) |
+| **B2. Data access (Kaggle)** | How the app downloads datasets from kaggle.com | The server | Environment variable `KAGGLE_API_TOKEN` (or `KAGGLE_USERNAME` + `KAGGLE_KEY`); names in `configs/data_access.json`; see `docs/KAGGLE.md` |
 | **B. Model access** | How the app downloads the pretrained models (CLIP, wav2vec 2.0, GPT-2) from Hugging Face | The server, not a person | [Section 2](#2-model-access-downloading-pretrained-models) (token in an environment variable, in the app, or in a config file) |
 
 If a model download says **"unauthenticated"**, **401**, **403** or **rate limit**, you need **B**. It has
@@ -195,3 +196,7 @@ table has one row per kind of data; leave a row empty to use the default.
 **Secrets.** Put the signing key in the environment variable `AIVD_SECRET_KEY` (32+ characters, the same on every copy of the app). Without it a random key is made in `server_data/secret.key`. Google and cloud secrets are environment variables only.
 
 **Protections in the server.** Rate limits per address (login and API), security headers (content security policy, frame, referrer, permissions, `no-store` on the API, HSTS over https), a request id on every response, and a generic error message that never shows internal details. Settings: `configs/server.json -> security`.
+
+
+## Kaggle (dataset downloads) in one paragraph
+Same rule as the Hugging Face token: **the secret is an environment variable**, read by one function (`aivd/kaggle.py`) for every Kaggle request. `configs/data_access.json` only holds the *names* of the variables. **Settings → Data access** shows whether it is set and where from (masked), and tests it. The token is never saved by the app, returned by the API or written to a log. If your company blocks kaggle.com, ask IT; do not work around it. Steps: `docs/KAGGLE.md`.

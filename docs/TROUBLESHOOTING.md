@@ -224,3 +224,6 @@ Pretrained models page -> **Delete downloaded copy**. It removes the copy in `mo
 
 ## "Not Found" when I click Browse
 The page is newer than the app that is running. Close the app window (or stop the server), start it again with `scripts\start_app.ps1` (or `docker compose up --build`), then reload the page with Ctrl+F5.
+
+## The Kaggle box says "No Kaggle sign-in on the server"
+The app reads the token from an environment variable when it starts. Set `KAGGLE_API_TOKEN` (or `KAGGLE_USERNAME` and `KAGGLE_KEY`) in the same window, then start the app again. In Docker put it in `.env` and run `docker compose up -d`. Then open Settings → Data access and press *Test the sign-in*. HTTP 403 from Kaggle: open the dataset page on kaggle.com once and accept its terms.

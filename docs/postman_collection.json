@@ -1159,6 +1159,46 @@
           }
         },
         {
+          "name": "Download a Kaggle dataset into this project (job). The sign-in is read from the server's environment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:project_id/kaggle",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":project_id",
+                "kaggle"
+              ],
+              "variable": [
+                {
+                  "key": "project_id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ref\": \"zillow/zecon\",\n  \"max_per_class\": 0,\n  \"all_files\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "Predict every file of the project and export the report (job)",
           "request": {
             "method": "POST",
@@ -1498,6 +1538,27 @@
                 "datasets",
                 "kaggle",
                 "status"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Ask Kaggle one small question to prove the server's sign-in works (nothing is downloaded)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/datasets/kaggle/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "datasets",
+                "kaggle",
+                "test"
               ],
               "variable": [],
               "query": []

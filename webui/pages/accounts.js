@@ -27,8 +27,8 @@ async function sessionsCard(box) {
 async function pageSettings(el) {
   if (!isAdmin()) { location.hash = "#/profile"; return; }
   el.innerHTML = `<p class="muted small" style="margin:0 0 12px">System settings for administrators. Your own details, password, sign-ins and preferences are on your <a href="#/profile">profile</a>.</p>
-    <div class="card" id="s-access" style="margin-bottom:14px"></div><div class="card" id="s-guid"></div>`;
-  guard(() => modelAccessCard($("#s-access")))(); guard(() => guidanceCard($("#s-guid")))();
+    <div class="card" id="s-access" style="margin-bottom:14px"></div><div class="card" id="s-data" style="margin-bottom:14px"></div><div class="card" id="s-guid"></div>`;
+  guard(() => modelAccessCard($("#s-access")))(); guard(() => dataAccessCard($("#s-data")))(); guard(() => guidanceCard($("#s-guid")))();
 }
 
 /* ---------------- profile: who you are, security, preferences, activity, API access */

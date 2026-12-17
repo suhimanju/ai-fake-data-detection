@@ -1509,6 +1509,63 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/kaggle": {
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Download a Kaggle dataset into this project (job). The sign-in is read from the server's environment",
+        "operationId": "import_kaggle_api_v1_projects__project_id__kaggle_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectKaggle"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/runs": {
       "post": {
         "tags": [
@@ -2044,6 +2101,30 @@
         ],
         "summary": "Is a Kaggle sign-in set up on the server? (never shows the key)",
         "operationId": "kaggle_status_api_v1_datasets_kaggle_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/datasets/kaggle/test": {
+      "post": {
+        "tags": [
+          "Datasets"
+        ],
+        "summary": "Ask Kaggle one small question to prove the server's sign-in works (nothing is downloaded)",
+        "operationId": "kaggle_test_api_v1_datasets_kaggle_test_post",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -6944,6 +7025,41 @@
           "name"
         ],
         "title": "ProjectIn"
+      },
+      "ProjectKaggle": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "title": "Ref",
+            "description": "a Kaggle dataset as owner/name or its kaggle.com address (competition:<name> for a competition)",
+            "examples": [
+              "zillow/zecon"
+            ]
+          },
+          "max_per_class": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Class",
+            "description": "partial import: only this many files per class"
+          },
+          "all_files": {
+            "type": "boolean",
+            "title": "All Files",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref"
+        ],
+        "title": "ProjectKaggle"
       },
       "ProjectUpdate": {
         "properties": {

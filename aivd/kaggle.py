@@ -62,32 +62,68 @@ def _config_dir() -> Path:
     return Path(os.environ.get("KAGGLE_CONFIG_DIR") or (Path.home() / ".kaggle"))
 
 
+def env_names() -> dict:
+    """The names of the environment variables that hold the sign-in. configs/data_access.json can rename them (names only,
+    never a secret), the same idea as "token_env" for Hugging Face in configs/model_access.json."""
+    names = {"token_env": "KAGGLE_API_TOKEN", "username_env": "KAGGLE_USERNAME", "key_env": "KAGGLE_KEY"}
+    try:
+        from .config import CONFIG_DIR
+        j = json.loads((CONFIG_DIR / "data_access.json").read_text(encoding="utf-8")).get("kaggle") or {}
+        for k in names:
+            if isinstance(j.get(k), str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", j[k].strip()):
+                names[k] = j[k].strip()
+    except (OSError, ValueError, AttributeError):
+        pass
+    return names
+
+
+def mask(secret: str | None) -> str:
+    """Only the first 3 and last 4 characters, for example KGA…a1b2, so a person can tell which token is in use."""
+    if not secret:
+        return ""
+    return (secret[:3] + "…" + secret[-4:]) if len(secret) > 10 else "…"
+
+
 def credentials() -> dict:
-    """{"headers" or "auth", "source"} or {} when nothing is set up. Only the place is reported, never the key."""
-    tok = os.environ.get("KAGGLE_API_TOKEN", "").strip()
+    """{"headers" or "auth", "source", "masked"} or {} when nothing is set up. Only the place and a masked form are reported."""
+    n = env_names()
+    tok = os.environ.get(n["token_env"], "").strip()
     if tok:
-        return {"headers": {"Authorization": f"Bearer {tok}"}, "source": "environment variable KAGGLE_API_TOKEN"}
-    u, k = os.environ.get("KAGGLE_USERNAME", "").strip(), os.environ.get("KAGGLE_KEY", "").strip()
+        return {"headers": {"Authorization": f"Bearer {tok}"}, "source": f"environment variable {n['token_env']}", "masked": mask(tok)}
+    u, k = os.environ.get(n["username_env"], "").strip(), os.environ.get(n["key_env"], "").strip()
     if u and k:
-        return {"auth": (u, k), "source": "environment variables KAGGLE_USERNAME and KAGGLE_KEY"}
+        return {"auth": (u, k), "source": f"environment variables {n['username_env']} and {n['key_env']}", "masked": f"{u} · {mask(k)}"}
     d = _config_dir()
     try:
         f = d / "access_token"
         if f.is_file() and f.read_text(encoding="utf-8").strip():
-            return {"headers": {"Authorization": "Bearer " + f.read_text(encoding="utf-8").strip()}, "source": str(f)}
+            return {"headers": {"Authorization": "Bearer " + f.read_text(encoding="utf-8").strip()}, "source": str(f),
+                    "masked": mask(f.read_text(encoding="utf-8").strip())}
         f = d / "kaggle.json"
         if f.is_file():
             j = json.loads(f.read_text(encoding="utf-8"))
             if j.get("username") and j.get("key"):
-                return {"auth": (j["username"], j["key"]), "source": str(f)}
+                return {"auth": (j["username"], j["key"]), "source": str(f), "masked": f"{j['username']} · {mask(j['key'])}"}
     except (OSError, ValueError):
         pass
     return {}
 
 
 def status() -> dict:
+    """What the Settings page and every Kaggle box show. The secret itself is never returned, only where it comes from."""
     c = credentials()
-    return {"configured": bool(c), "source": c.get("source"), "url": base_url()}
+    n = env_names()
+    return {"configured": bool(c), "source": c.get("source"), "masked": c.get("masked"), "url": base_url(),
+            "env": [n["token_env"], f"{n['username_env']} + {n['key_env']}"]}
+
+
+def test() -> dict:
+    """Ask Kaggle one small question with the sign-in, to show it works. Nothing is downloaded."""
+    with _client() as c:
+        r = c.get(f"{base_url()}/datasets/list", params={"pageSize": 1})
+    if r.status_code != 200:
+        raise _explain(r, "the sign-in test")
+    return {"ok": True, "message": "Kaggle accepted the sign-in."}
 
 
 def _client():
@@ -95,7 +131,7 @@ def _client():
     c = credentials()
     if not c:
         raise KaggleError("No Kaggle sign-in found. Create an API token on kaggle.com (Settings -> API), then set the environment "
-                          "variable KAGGLE_API_TOKEN (or KAGGLE_USERNAME and KAGGLE_KEY) and restart the app. Details: docs/KAGGLE.md")
+                          f"variable {env_names()['token_env']} (or {env_names()['username_env']} and {env_names()['key_env']}) and restart the app. Details: docs/KAGGLE.md")
     return httpx.Client(auth=c.get("auth"), headers=c.get("headers") or {}, follow_redirects=True,
                         timeout=httpx.Timeout(60.0, read=300.0))
 

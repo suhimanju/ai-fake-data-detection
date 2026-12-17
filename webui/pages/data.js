@@ -71,9 +71,7 @@ function addDataBox(el, getType, datasets, onDone, purpose = "train") {
   el.innerHTML = `<div class="row" style="margin-bottom:8px"><label style="flex:1">Add to dataset<select id="ad-ds">${datasets.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join("")}<option value="__new">+ New dataset</option></select></label>
     <label id="ad-nl" style="flex:1" class="${datasets.length ? "hidden" : ""}">Name of the new dataset<input id="ad-nn" placeholder="e.g. Hackathon training videos"></label></div>
     <div id="ad-drop"></div>
-    ${isAdmin() ? `<details class="plain-det" style="margin-top:10px"><summary>Or download a dataset from Kaggle</summary>
-      <div class="row" style="margin-top:8px"><input id="ad-kref" placeholder="owner/name   or   https://www.kaggle.com/datasets/owner/name" style="flex:1"><button class="btn sm primary" id="ad-kget">Download</button></div>
-      <div class="small muted" style="margin-top:4px">Needs a Kaggle token set on the server (docs/KAGGLE.md).</div><div id="ad-kjob" style="margin-top:8px"></div></details>` : ""}`;
+    <div id="ad-kaggle"></div>`;
   const sel = $("#ad-ds", el);
   sel.onchange = () => $("#ad-nl", el).classList.toggle("hidden", sel.value !== "__new");
   if (!datasets.length) sel.value = "__new";
@@ -86,13 +84,7 @@ function addDataBox(el, getType, datasets, onDone, purpose = "train") {
     return (await creating).id;
   };
   dropZone($("#ad-drop", el), async () => ({ target: "dataset", task: await targetId() }), onDone, "", askLarge);
-  const kget = $("#ad-kget", el);
-  if (kget) kget.onclick = guard(async () => {
-    const body = await askKaggleScope($("#ad-kref", el).value); if (!body) return;
-    const id = await targetId();
-    const j = await api(`/datasets/${id}/kaggle`, { method: "POST", body });
-    followJob(j.id, $("#ad-kjob", el), () => onDone && onDone());
-  });
+  kaggleBox($("#ad-kaggle", el), { start: async (body) => api(`/datasets/${await targetId()}/kaggle`, { method: "POST", body }), onDone });
 }
 /* A path on the server computer: if it is a big ZIP (or a big folder with the automatic partial set switched off), ask
    "everything or a partial set" before importing. Resolves to the body to send, or null when cancelled. */
@@ -120,6 +112,32 @@ async function askImportScope(path, labelled = true) {
         $("#is-x", m).onclick = () => fin(null);
         $("#modal").addEventListener("click", () => fin(null), { once: true });
       });
+  });
+}
+/* The one Kaggle box used on every page where data can be added (Train, Test, Datasets, Projects, the new-dataset window).
+   Shows whether the server has its Kaggle sign-in (set once as an environment variable, like the Hugging Face token), then
+   Check / Download. start(body) must start the right import and return the job; onDone() refreshes the page. Admins only. */
+function kaggleBox(el, { start, onDone, open = false }) {
+  if (!el || !isAdmin()) return;
+  el.innerHTML = `<details class="plain-det kg" ${open ? "open" : ""} style="margin-top:12px"><summary>Or download a dataset from Kaggle</summary>
+    <div class="kg-state" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:8px"><input class="kg-ref" placeholder="owner/name   or   https://www.kaggle.com/datasets/owner/name" style="flex:1" aria-label="Kaggle dataset">
+      <button class="btn sm" data-kg="check">Check</button><button class="btn sm primary" data-kg="get">Download</button></div>
+    <div class="kg-info small" style="margin-top:6px"></div><div class="kg-job" style="margin-top:8px"></div></details>`;
+  const ref = $(".kg-ref", el), info = $(".kg-info", el), st = $(".kg-state", el);
+  const showState = guard(async () => {
+    const k = await api("/datasets/kaggle/status");
+    st.innerHTML = k.configured
+      ? `<div class="note ok"><span class="ic">✓</span><span>Kaggle sign-in found (${esc(k.source)} · ${esc(k.masked || "")}). <a href="#/settings">Settings → Data access</a></span></div>`
+      : `<a href="#/settings" class="note warn"><span class="ic">!</span><span>No Kaggle sign-in on the server. Set the environment variable <b>${esc(k.env[0])}</b> (or ${esc(k.env[1])}), restart the app, then try again. See docs/KAGGLE.md.</span></a>`;
+  });
+  $("details", el).addEventListener("toggle", (e) => { if (e.target.open) showState(); });
+  if (open) showState();
+  $('[data-kg="check"]', el).onclick = guard(async () => { info.innerHTML = kaggleInfoHtml(await kaggleCheck(ref.value)); });
+  $('[data-kg="get"]', el).onclick = guard(async () => {
+    const body = await askKaggleScope(ref.value); if (!body) return;
+    const j = await start(body);
+    followJob(j.id, $(".kg-job", el), () => onDone && onDone());
   });
 }
 /* Kaggle: ask Kaggle about the dataset first, then the same "full or partial" choice as for a big ZIP. Resolves to the body or null. */

@@ -43,7 +43,9 @@ def safe_extract(zpath: Path, dest: Path) -> int:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ref", required=True, help="owner/name, a kaggle.com dataset address, or competition:<name>")
-    ap.add_argument("--dataset", required=True, help="the app dataset to add the files to")
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--dataset", help="the app dataset to add the files to")
+    g.add_argument("--project", help="or a project to add the files to (no sorting step)")
     ap.add_argument("--max-per-class", type=int, default=None, help="add only this many files per class (partial import)")
     ap.add_argument("--no-sort", action="store_true")
     a = ap.parse_args()
@@ -65,20 +67,26 @@ def main():
                 last[0] = pct if total else done // (50 << 20)
                 print(f"  downloaded {done / 1e6:.0f} MB" + (f" of {total / 1e6:.0f} MB ({pct}%)" if total else ""), flush=True)
         zpath = kaggle.download(ref, work, progress)
-        print(f"STEP 3/4  Unpacking and copying into dataset {a.dataset}", flush=True)
+        where = f"dataset {a.dataset}" if a.dataset else "the project"
+        print(f"STEP 3/4  Unpacking and copying into {where}", flush=True)
         out = work / "unpacked"
         if out.exists():
             shutil.rmtree(out)
         n = safe_extract(zpath, out)
         print(f"  {n} files in the download", flush=True)
-        copied = copy_in(out, s.raw_dir / a.dataset, a.max_per_class)
+        if a.dataset:
+            dest = s.raw_dir / a.dataset
+        else:
+            from server.projects import files_dir
+            dest = files_dir(a.project)
+        copied = copy_in(out, dest, a.max_per_class)
         print(f"  copied {copied} files", flush=True)
     except kaggle.KaggleError as e:
         raise SystemExit(f"[error] {e}") from None
     finally:
         pass
     shutil.rmtree(work, ignore_errors=True)
-    if not a.no_sort:
+    if a.dataset and not a.no_sort:
         print(f"STEP 4/4  Sorting the {a.dataset} data", flush=True)
         from aivd.organize import organize
         man = organize(a.dataset, max_per_class=a.max_per_class)

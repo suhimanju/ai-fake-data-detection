@@ -147,9 +147,37 @@ def import_files(project_id: str, body: ProjectImport, user=Depends(security.cur
     return {"added": added}
 
 
+class ProjectKaggle(BaseModel):
+    ref: str = Field(description="a Kaggle dataset as owner/name or its kaggle.com address (competition:<name> for a competition)",
+                     examples=["zillow/zecon"])
+    max_per_class: Optional[int] = Field(None, ge=1, description="partial import: only this many files per class")
+    all_files: bool = False
+
+
+@router.post("/{project_id}/kaggle", response_model=Job, status_code=202,
+             summary="Download a Kaggle dataset into this project (job). The sign-in is read from the server's environment")
+def import_kaggle(project_id: str, body: ProjectKaggle, user=Depends(security.admin_user)):
+    from aivd import kaggle
+    _need(project_id)
+    try:
+        ref = kaggle.parse_ref(body.ref)
+    except kaggle.KaggleError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
+    if not kaggle.credentials():
+        n = kaggle.env_names()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"No Kaggle sign-in is set up on the server. Set {n['token_env']} (or "
+                            f"{n['username_env']} and {n['key_env']}), restart the app and try again. See docs/KAGGLE.md")
+    args = ["-m", "tools.kaggle_import", "--ref", ref["ref"], "--project", project_id]
+    params = {"project_id": project_id, "kaggle": ref["ref"]}
+    if body.max_per_class and not body.all_files:
+        args += ["--max-per-class", str(body.max_per_class)]
+        params["max_per_class"] = body.max_per_class
+    return jobs.start("kaggle_import", args, params, user["username"], project_id=project_id)
+
+
 def after_import(job: dict):
     """When a path import into a project or dataset finishes: update counts and object storage."""
-    if job["kind"] != "data_import" or job["status"] != "succeeded":
+    if job["kind"] not in ("data_import", "kaggle_import") or job["status"] != "succeeded":
         return
     from ..storage import get_storage
     pid = job["params"].get("project_id")

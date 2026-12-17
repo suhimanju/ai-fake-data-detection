@@ -798,6 +798,8 @@ def _fake_kaggle(tmp_path):
             if self.path.startswith("/datasets/view/me/pics"):
                 body = b'{"title":"Pics","totalBytes":%d,"licenseName":"CC0"}' % len(data)
                 self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            elif self.path.startswith("/datasets/list"):
+                self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"[]")
             elif self.path.startswith("/datasets/download/me/pics"):
                 self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
             else:
@@ -830,7 +832,9 @@ def test_kaggle_import_with_a_local_copy_of_the_api(client, admin, tmp_path, mon
         monkeypatch.setenv("KAGGLE_USERNAME", "someone")
         monkeypatch.setenv("KAGGLE_KEY", "s3cret-key-value")
         st = client.get(f"{API}/datasets/kaggle/status", headers=admin).json()
-        assert st["configured"] is True and "s3cret" not in str(st)
+        assert st["configured"] is True and "s3cret" not in str(st) and "KAGGLE_API_TOKEN" in st["env"][0]
+        assert "someone" in st["masked"] and "s3cret" not in st["masked"]
+        assert client.post(f"{API}/datasets/kaggle/test", headers=admin).json()["ok"] is True       # one signed-in question to Kaggle
         chk = client.post(f"{API}/datasets/kaggle/check", headers=admin, json={"ref": "me/pics"})
         assert chk.status_code == 200 and chk.json()["title"] == "Pics" and chk.json()["license"] == "CC0"
         assert client.post(f"{API}/datasets/kaggle/check", headers=admin, json={"ref": "me/missing"}).status_code == 400
@@ -847,6 +851,14 @@ def test_kaggle_import_with_a_local_copy_of_the_api(client, admin, tmp_path, mon
         assert c["real"] == 3 and c["fake"] == 3, s["counts"]
         assert not list(__import__("pathlib").Path(".").rglob("evil.txt"))
         assert job.get("data_type") in ("image", "mixed")
+        # the same download into a project (the Projects page): files land in the project, no sorting step
+        pj = client.post(f"{API}/projects", headers=admin, json={"name": "kaggle project"}).json()
+        jp = client.post(f"{API}/projects/{pj['id']}/kaggle", headers=admin, json={"ref": "me/pics", "max_per_class": 2})
+        assert jp.status_code == 202, jp.text
+        assert wait(client, admin, jp.json()["id"])["status"] == "succeeded"
+        files = client.get(f"{API}/projects/{pj['id']}/files", headers=admin).json()
+        assert len(files["files"] if isinstance(files, dict) else files) == 4
+        assert client.post(f"{API}/projects/{pj['id']}/kaggle", headers=admin, json={"ref": "bad ref"}).status_code == 400
         assert all(a for _, a in seen)                                                     # every request was signed in
     finally:
         srv.shutdown()
@@ -1156,3 +1168,23 @@ def test_folder_picker_is_os_aware_and_safe(client, admin, tmp_path):
     assert client.get(f"{API}/fs/browse", headers=admin).json()["entries"]
     assert client.get(f"{API}/fs/browse", headers=admin, params={"path": str(tmp_path / "nope")}).status_code == 400
     assert client.get(f"{API}/fs/browse").status_code in (401, 403)
+
+
+def test_kaggle_sign_in_is_central_and_renamable(monkeypatch, tmp_path):
+    """One place decides which environment variables hold the Kaggle token (configs/data_access.json), exactly like
+    token_env for Hugging Face. The secret is read from the environment on every request and only a masked form is reported."""
+    import json
+    from aivd import config, kaggle
+    for k in ("KAGGLE_USERNAME", "KAGGLE_KEY", "KAGGLE_API_TOKEN", "MY_KG_TOKEN"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path / "none"))
+    assert kaggle.credentials() == {} and kaggle.status()["configured"] is False
+    (tmp_path / "data_access.json").write_text(json.dumps({"kaggle": {"token_env": "MY_KG_TOKEN", "username_env": "bad name!"}}), encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    n = kaggle.env_names()
+    assert n["token_env"] == "MY_KG_TOKEN" and n["username_env"] == "KAGGLE_USERNAME"      # a bad name is ignored
+    monkeypatch.setenv("MY_KG_TOKEN", "KGAT_abcdefghijklmnop")
+    c = kaggle.credentials()
+    assert c["headers"]["Authorization"] == "Bearer KGAT_abcdefghijklmnop" and c["source"].endswith("MY_KG_TOKEN")
+    st = kaggle.status()
+    assert st["configured"] and "KGAT_abcdefghijklmnop" not in json.dumps(st) and st["masked"] == "KGA…mnop"

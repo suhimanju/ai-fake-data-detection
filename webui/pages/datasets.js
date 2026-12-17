@@ -5,12 +5,13 @@
 async function pageDatasets(el, rest) {
   if (rest[0]) return pageDataset(el, rest[0]);
   const list = await api("/datasets");
-  el.innerHTML = `<div class="spread"><p class="muted small" style="margin:0">A dataset is a named set of files, tagged as <b>train</b> data (to train a detector) or <b>test</b> data (to check files). Each page only offers the right ones.</p><button class="btn primary" id="d-new">+ New dataset</button></div>
+  el.innerHTML = `<div class="spread"><p class="muted small" style="margin:0">A dataset is a named set of files, tagged as <b>train</b> data (to train a detector) or <b>test</b> data (to check files). Each page only offers the right ones.</p><div class="row">${isAdmin() ? `<button class="btn" id="d-kg">Download from Kaggle</button>` : ""}<button class="btn primary" id="d-new">+ New dataset</button></div></div>
     <div class="card" style="margin-top:12px"><div class="tbl-wrap"><table><tr><th>Name</th><th>Use</th><th>Type</th><th class="num">Files</th><th>Labels</th><th>Updated</th><th>Owner</th></tr>
     ${list.map((d) => `<tr><td><a href="#/datasets/${esc(d.id)}"><b>${esc(d.name)}</b></a><div class="muted small">${esc(d.id)}</div></td><td>${purposeCell(d)}</td><td>${esc(d.data_type)}</td><td class="num">${d.n_files}</td>
       <td class="small" data-sort="${Object.values(d.counts || {}).reduce((a, c) => a + c.real + c.fake + c.unlabelled, 0)}">${Object.entries(d.counts || {}).map(([m, c]) => `${esc(m)}: ${pill(c.real + " real", "ok")} ${pill(c.fake + " AI", "bad")}${c.unlabelled ? " " + pill(c.unlabelled + " unlabelled", "info") : ""}`).join("<br>") || pill("not sorted yet", "warn")}</td>
       <td class="small">${esc(d.updated || "")}</td><td class="small">${esc(d.owner || "")}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">No datasets yet. Create one, then add your files.</td></tr>`}</table></div></div>`;
   $("#d-new").onclick = () => newDatasetModal("auto", (d) => location.hash = `#/datasets/${d.id}`);
+  const kg = $("#d-kg"); if (kg) kg.onclick = () => kaggleDatasetModal();
   $$("select[data-tag]", el).forEach((s) => s.onchange = guard(async () => { await api(`/datasets/${s.dataset.tag}`, { method: "PATCH", body: { purpose: s.value } }); toast("Tag saved", "ok"); route(); }));
 }
 async function pageDataset(el, id) {
@@ -21,8 +22,7 @@ async function pageDataset(el, id) {
     <div class="grid g2 tight"><div class="stack">
       <div class="card"><h2>Add data</h2>${mine ? `<div id="d-drop"></div>${isAdmin() ? `<details style="margin-top:12px"><summary>Or use a path on the server computer</summary>
         <div class="row" style="margin-top:10px"><input id="d-path" placeholder="C:\\Users\\you\\Downloads\\train_part_1.zip   or   /home/you/data" style="flex:1"><button class="btn sm" id="d-inspect">Inspect</button><button class="btn sm primary" id="d-import">Import</button></div><div id="d-ins" class="small"></div>
-        <div class="hr-soft"></div><b>Or download from Kaggle</b> <span class="muted small">(needs a Kaggle token on the server: docs/KAGGLE.md)</span>
-        <div class="row" style="margin-top:8px"><input id="d-kref" placeholder="owner/name   or   https://www.kaggle.com/datasets/owner/name" style="flex:1"><button class="btn sm" id="d-kcheck">Check</button><button class="btn sm primary" id="d-kget">Download</button></div><div id="d-kinfo" class="small"></div></details>` : ""}` : `<div class="empty">Only the owner or an admin can add data.</div>`}
+</details><div id="d-kaggle"></div>` : ""}` : `<div class="empty">Only the owner or an admin can add data.</div>`}
         <div id="d-job" style="margin-top:12px"></div></div>
       <div class="card"><h2>Raw files (${d.raw_files_count ?? d.raw_files.length}, ${d.raw_total_mb} MB)</h2>${(d.raw_files_count || 0) > d.raw_files.length ? `<p class="small muted">Showing the first ${d.raw_files.length}.</p>` : ""}<div class="tbl-wrap"><table>${d.raw_files.map((f) => `<tr><td>${esc(f.name)}</td><td class="num">${f.size_mb} MB</td><td class="small">${esc(f.modified)}</td>
         <td>${mine ? `<button class="btn sm ghost danger" data-rm="${esc(f.name)}">✕</button>` : ""}</td></tr>`).join("") || `<tr><td class="empty">No files</td></tr>`}</table></div></div></div>
@@ -48,12 +48,21 @@ async function pageDataset(el, id) {
   if (isAdmin()) {
     attachBrowse($("#d-path"), { files: true });
     $("#d-inspect").onclick = guard(async () => { $("#d-ins").innerHTML = inspectHtml(await api("/datasets/inspect", { method: "POST", body: { path: $("#d-path").value, labelled: true } })); });
-    $("#d-kcheck").onclick = guard(async () => { $("#d-kinfo").innerHTML = kaggleInfoHtml(await kaggleCheck($("#d-kref").value)); });
-    $("#d-kget").onclick = guard(async () => { const body = await askKaggleScope($("#d-kref").value); if (!body) return;
-      const j = await api(`/datasets/${id}/kaggle`, { method: "POST", body }); followJob(j.id, $("#d-job"), () => setTimeout(route, 800)); });
+    kaggleBox($("#d-kaggle"), { start: (body) => api(`/datasets/${id}/kaggle`, { method: "POST", body }), onDone: () => setTimeout(route, 800) });
     $("#d-import").onclick = guard(async () => { const body = await askImportScope($("#d-path").value, true); if (!body) return;
       const j = await api(`/datasets/${id}/import`, { method: "POST", body });
       if (j.params?.large_folder) toast(j.params.large_folder.message, "warn"); followJob(j.id, $("#d-job"), () => setTimeout(route, 800)); });
   }
 }
 
+
+/* Datasets page: "Download from Kaggle" without opening a dataset first: name it, tag it, then the shared Kaggle box does the rest. */
+function kaggleDatasetModal() {
+  modal(`<h2>Download from Kaggle</h2><div class="stack">
+    <label>Name of the new dataset<input id="kd-n" placeholder="e.g. Kaggle deepfake images" maxlength="80"></label>
+    <div><label style="margin-bottom:6px">What is this data for?</label>${seg("kd-p", [["train", "Train data (to train a detector)"], ["test", "Test data (to check files)"]], "train")}</div>
+    <div id="kd-box"></div><div class="row end"><button class="btn" data-close>Close</button></div></div>`,
+    (m) => kaggleBox($("#kd-box", m), { open: true, onDone: () => { closeModal(); route(); },
+      start: async (body) => { const d = await api("/datasets", { method: "POST", body: { name: $("#kd-n", m).value.trim() || `Kaggle ${new Date().toLocaleString()}`, data_type: "auto", purpose: $("input[name=kd-p]:checked", m).value } });
+        return api(`/datasets/${d.id}/kaggle`, { method: "POST", body }); } }));
+}

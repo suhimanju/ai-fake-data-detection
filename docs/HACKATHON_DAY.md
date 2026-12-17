@@ -8,3 +8,6 @@
 6. **Rehearse the Test run**: Test page -> choose the test dataset -> Run predictions. Open Results -> the run -> download the CSV report. `predictions.csv` (`filename,p_fake`) is on the Test page and in the run's Results page.
 7. **Back up**: copy `models/`, `model_store/` and `server_data/` to a USB stick. To free disk space, delete models you do not need on the Pretrained models page (*Delete downloaded copy*) or use Assets and cleanup.
 8. **Never** put passwords or tokens in files: use environment variables (see `.env.example`).
+
+## Kaggle (if you use it)
+Set `KAGGLE_API_TOKEN` before starting the app, then Settings → Data access → *Test the sign-in*. If kaggle.com is blocked on your network, do not try to get around it: use files you already have.

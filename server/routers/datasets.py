@@ -70,6 +70,18 @@ def kaggle_status(user=Depends(security.admin_user)):
     return kaggle.status()
 
 
+@router.post("/kaggle/test", summary="Ask Kaggle one small question to prove the server's sign-in works (nothing is downloaded)")
+def kaggle_test(user=Depends(security.admin_user)):
+    from aivd import kaggle
+    try:
+        return kaggle.test()
+    except kaggle.KaggleError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
+    except Exception as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Could not reach Kaggle: {type(e).__name__}. Check the internet connection "
+                            "and any company proxy or download policy (docs/KAGGLE.md).") from None
+
+
 @router.post("/kaggle/check", summary="Ask Kaggle about a dataset: title, size and licence (nothing is downloaded)")
 def kaggle_check(body: KaggleIn, user=Depends(security.admin_user)):
     from aivd import kaggle
@@ -234,8 +246,8 @@ def import_kaggle(dataset_id: str, body: KaggleIn, user=Depends(security.admin_u
     except kaggle.KaggleError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from None
     if not kaggle.credentials():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No Kaggle sign-in is set up on the server. Set KAGGLE_API_TOKEN (or "
-                            "KAGGLE_USERNAME and KAGGLE_KEY), restart the app and try again. See docs/KAGGLE.md")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No Kaggle sign-in is set up on the server. Set " + kaggle.env_names()["token_env"] + " (or "
+                            + kaggle.env_names()["username_env"] + " and " + kaggle.env_names()["key_env"] + "), restart the app and try again. See docs/KAGGLE.md")
     lib.touch(dataset_id)
     args = ["-m", "tools.kaggle_import", "--ref", ref["ref"], "--dataset", dataset_id]
     params = {"task": dataset_id, "dataset": dataset_id, "kaggle": ref["ref"]}

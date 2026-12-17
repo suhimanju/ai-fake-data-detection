@@ -47,10 +47,31 @@ Many datasets, and every competition, need you to accept the rules **once on the
 (open the dataset page and click *Download* or *Join*). Without that Kaggle answers "403" and the app says so.
 Also read the dataset's **licence**: the app shows it before you download, but it is your responsibility to use the data within it.
 
+### One central place for the sign-in (same idea as the Hugging Face token)
+
+| What | Where |
+|---|---|
+| The secret | an **environment variable** on the computer that runs the app: `KAGGLE_API_TOKEN` (or `KAGGLE_USERNAME` + `KAGGLE_KEY`) |
+| The names of those variables | `configs/data_access.json` (names only, never a secret; change them only if your company uses other names) |
+| Who reads it | one function, `aivd/kaggle.py → credentials()`. Every Kaggle request (check, download, test) is signed with it, on every page |
+| What you can see | **Settings → Data access** shows *set / not set*, where it comes from and a masked form (`KGA…a1b2`). **Test the sign-in** asks Kaggle one small question |
+| What is never done | the token is never saved by the app, returned by the API, put in the database, the job log or the reports |
+
+Set it, **restart the app**, open **Settings → Data access** and press **Test the sign-in**.
+
 ## 3. Download from the app
 
-**Datasets page** → open a dataset → **Add data** → open *Or use a path on the server computer* → *Or download from Kaggle*,
-or on the **Train** / **Test** pages under *Add data* → *Or download a dataset from Kaggle* (administrators only).
+The same *Or download a dataset from Kaggle* box (administrators only) is on every page where data can be added:
+
+| Page | Where |
+|---|---|
+| **Datasets** (list) | **Download from Kaggle**: names a new dataset and tags it train or test |
+| **Datasets** → a dataset | **Add data** → *Or download a dataset from Kaggle* |
+| **Train** | step 2 → *Add or upload training files* → *Or download a dataset from Kaggle* |
+| **Test** | step 2 → *Upload files, ZIPs or a folder to test* → *Or download a dataset from Kaggle* |
+| **Projects** → a project | **Add files to check** → *Other ways* → *Or download a dataset from Kaggle* (the files go into the project; they are not sorted) |
+
+Each box first says whether the server has a Kaggle sign-in. If not, it names the variable to set.
 
 1. Type the dataset as `owner/name` (for example `zillow/zecon`), or paste the address of its Kaggle page
    (`https://www.kaggle.com/datasets/owner/name`). For a competition type `competition:name`.
