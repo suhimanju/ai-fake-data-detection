@@ -70,6 +70,7 @@ async function pageProject(el, pid) {
   api("/datasets?purpose=test").then((l) => { $("#pj-ds").innerHTML = l.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("") || "<option value=''>(no test datasets yet)</option>"; });
   $("#pj-cpds").onclick = guard(async () => { if (!$("#pj-ds").value) throw new Error("create a dataset first"); const r = await api(`/projects/${pid}/import`, { method: "POST", body: { source: "dataset", dataset: $("#pj-ds").value } }); toast(`Added ${r.added.length} files`, "ok"); refresh(); });
   if (isAdmin()) {
+    attachBrowse($("#pj-path"), { files: true });
     $("#pj-inspect").onclick = guard(async () => { $("#pj-ins").innerHTML = inspectHtml(await api("/datasets/inspect", { method: "POST", body: { path: $("#pj-path").value, labelled: false } })); });
     $("#pj-import").onclick = guard(async () => {
       const j = await api(`/projects/${pid}/import`, { method: "POST", body: { source: "path", path: $("#pj-path").value } });

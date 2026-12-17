@@ -444,3 +444,15 @@ label.chk { display: flex; flex-direction: row; align-items: flex-start; gap: 10
 label.chk > input[type=checkbox] { margin: 3px 0 0; flex: none; width: 16px; height: 16px; }
 #lm-pick .row { align-items: center; gap: 8px; } #lm-pick .btn.ghost { justify-content: flex-start; }
 label.chk { background: none; padding: 0; border: 0; }
+
+/* folder picker panel (core/picker.js) */
+.fsp { margin-top: 8px; padding: 8px; max-height: 300px; overflow: auto; }
+.fsp[hidden] { display: none; }
+.fsp-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--line, rgba(128,128,128,.25)); margin-bottom: 6px; }
+.fsp-crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 1; min-width: 0; font-size: 13px; }
+.fsp-crumb { background: none; border: 0; padding: 2px 4px; border-radius: 6px; cursor: pointer; color: var(--accent-strong, var(--accent)); font: inherit; }
+.fsp-crumb:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.fsp-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.fsp-name { flex: 1; min-width: 0; text-align: left; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsp-err { padding: 10px; color: var(--bad); font-size: 13px; }
+td .fsp, .field-row .fsp { grid-column: 1 / -1; }

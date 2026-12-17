@@ -1078,7 +1078,7 @@ def test_folder_browser_and_deleting_downloaded_models(client, admin, tmp_path, 
     assert top["path"] == "" and top["entries"]
     r = client.get(f"{API}/models/local/browse", headers=admin, params={"path": str(root)}).json()
     names = {e["name"]: e for e in r["entries"]}
-    assert set(names) == {"a-model", "plain"} and names["a-model"]["is_model"] and not names["plain"]["is_model"]
+    assert set(names) == {"a-model", "plain"} and names["a-model"]["marker"] and not names["plain"]["marker"]
     assert r["parent"] == str(tmp_path)
     assert client.get(f"{API}/models/local/browse", headers=admin, params={"path": str(root / "file.txt")}).status_code == 400
     # deleting: the app's own copy goes, the Hugging Face cache copy only when asked
@@ -1115,3 +1115,44 @@ def test_zz_job_logs_show_progress_but_never_server_folders(client, admin):
         text = client.get(f"{API}/jobs/{j['id']}/log", headers=admin).json()["text"]
         assert root not in text and not any(l.startswith("$ ") for l in text.splitlines())
         assert root not in str(j.get("params")) + str(j.get("error"))
+
+
+def test_folder_picker_is_os_aware_and_safe(client, admin, tmp_path):
+    from aivd import fsbrowse as fb
+    # Windows: bare drive, quoted "Copy as path", forward slashes, drives listed first
+    assert fb.clean('"D:\\models\\clip"', "nt") == "D:\\models\\clip" and fb.clean("d:", "nt") == "d:\\"
+    r = fb.roots("nt", home="C:\\Users\\me", drives=["C:\\", "D:\\"], exists=lambda p: p in ("C:\\Users\\me\\Downloads", "C:\\Users\\me\\OneDrive\\Documents"))
+    names = [e["name"] for e in r]
+    assert names[0] == "Home" and "Downloads" in names and "C:\\" in names and "D:\\" in names and "/" not in names
+    assert [c["name"] for c in fb.crumbs("C:\\Users\\me\\Downloads", "nt")] == ["C:\\", "Users", "me", "Downloads"]
+    assert fb.crumbs("C:\\Users\\me", "nt")[-1]["path"] == "C:\\Users\\me"
+    # macOS and Linux: root, volumes / mounts / WSL drives
+    mac = fb.roots("posix", home="/Users/me", exists=lambda p: p in ("/Volumes", "/Volumes/USB", "/Users/me/Downloads"), listdir=lambda b: ["USB", ".hidden"])
+    assert {"/", "/Volumes/USB"} <= {e["path"] for e in mac} and "/Volumes/.hidden" not in {e["path"] for e in mac}
+    lin = fb.roots("posix", home="/home/me", exists=lambda p: p in ("/mnt", "/mnt/c"), listdir=lambda b: ["c"])
+    assert "/mnt/c" in {e["path"] for e in lin}
+    assert [c["name"] for c in fb.crumbs("/home/me/models", "posix")] == ["/", "home", "me", "models"]
+    # a real folder: folders first, hidden skipped, files only when asked, marker found, parent of the top is the drive list
+    root = tmp_path / "pick"
+    (root / "m1").mkdir(parents=True)
+    (root / "m1" / "config.json").write_text("{}")
+    (root / ".secret").mkdir()
+    (root / "z.zip").write_bytes(b"PK")
+    (root / "notes.txt").write_text("x")
+    r = fb.browse(str(root), files=False, marker="config.json")
+    assert [e["name"] for e in r["entries"]] == ["m1"] and r["entries"][0]["marker"] and r["parent"] == str(tmp_path)
+    r = fb.browse(str(root), files=True)
+    assert [e["name"] for e in r["entries"]] == ["m1", "notes.txt", "z.zip"] and next(e for e in r["entries"] if e["name"] == "z.zip")["archive"]
+    assert fb.browse(str(root / "m1"), marker="config.json")["marker_here"]
+    for bad in (str(tmp_path / "nope"), str(root / "z.zip")):
+        try:
+            fb.browse(bad)
+            raise AssertionError("must fail")
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+    # the endpoint: administrators only, and a clear error for a missing folder
+    ok = client.get(f"{API}/fs/browse", headers=admin, params={"path": str(root), "files": "true", "marker": "config.json"})
+    assert ok.status_code == 200 and {e["name"] for e in ok.json()["entries"]} == {"m1", "notes.txt", "z.zip"} and ok.json()["sep"] in ("/", "\\")
+    assert client.get(f"{API}/fs/browse", headers=admin).json()["entries"]
+    assert client.get(f"{API}/fs/browse", headers=admin, params={"path": str(tmp_path / "nope")}).status_code == 400
+    assert client.get(f"{API}/fs/browse").status_code in (401, 403)

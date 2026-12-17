@@ -101,3 +101,5 @@ Plain scripts, no build step; `index.html` lists them in load order.
 | `docs/KAGGLE.md`, `docs/VERIFICATION.md` | How to use Kaggle; how to check what needs your computer |
 | `aivd/archives.py` | Reads zip, tar, tar.gz, tar.bz2, tar.xz and single .gz/.bz2/.xz safely, by name or first bytes; used for train, test and project data |
 | `aivd/evidence.py` | Evidence for reports: batched SHAP, heatmaps, snapshot pictures, parallel workers and cache (see ARCHITECTURE.md) |
+
+- `aivd/fsbrowse.py` - lists folders for the folder picker (Windows, macOS, Linux). `server/routers/fs.py` - `GET /fs/browse`. `webui/core/picker.js` - `attachBrowse()`.

@@ -46,6 +46,7 @@ async function pageDataset(el, id) {
     (m) => $("#dd-ok", m).onclick = guard(async () => { await api(`/datasets/${id}`, { method: "DELETE" }); closeModal(); location.hash = "#/datasets"; }));
   $$("[data-rm]", el).forEach((b) => b.onclick = guard(async () => { await api(`/datasets/${id}/files/${encodeURIComponent(b.dataset.rm)}`, { method: "DELETE" }); route(); }));
   if (isAdmin()) {
+    attachBrowse($("#d-path"), { files: true });
     $("#d-inspect").onclick = guard(async () => { $("#d-ins").innerHTML = inspectHtml(await api("/datasets/inspect", { method: "POST", body: { path: $("#d-path").value, labelled: true } })); });
     $("#d-kcheck").onclick = guard(async () => { $("#d-kinfo").innerHTML = kaggleInfoHtml(await kaggleCheck($("#d-kref").value)); });
     $("#d-kget").onclick = guard(async () => { const body = await askKaggleScope($("#d-kref").value); if (!body) return;

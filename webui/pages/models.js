@@ -37,9 +37,9 @@ async function pageModels(el, rest) {
   $$("[data-cache]", el).forEach((b) => b.onclick = guard(async () => followJob((await api(`/models/${b.dataset.cache}/import`, { method: "POST", body: {} })).id, $("#m-job"), after)));
   $$("[data-imp]", el).forEach((b) => b.onclick = () => modal(`<h2>Import ${esc(b.dataset.imp)} from a folder</h2>
       <p class="muted small">A folder on this computer with config.json and the weights (*.safetensors), e.g. copied from a USB stick. Leave empty to copy it from the Hugging Face cache.</p>
-      <label>Folder<input id="mi-f" placeholder="D:\\models\\clip-vit-base-patch32"></label>
+      <label>Folder<div class="row"><input id="mi-f" class="grow" placeholder="D:\\models\\clip-vit-base-patch32"></div></label>
       <div class="row end" style="margin-top:12px"><button class="btn" data-close>Cancel</button><button class="btn primary" id="mi-ok">Import</button></div>`,
-    (m) => $("#mi-ok", m).onclick = guard(async () => { const j = await api(`/models/${b.dataset.imp}/import`, { method: "POST", body: { folder: $("#mi-f", m).value || null } }); closeModal(); followJob(j.id, $("#m-job"), after); })));
+    (m) => { attachBrowse($("#mi-f", m), { marker: "config.json", badge: "model" }); $("#mi-ok", m).onclick = guard(async () => { const j = await api(`/models/${b.dataset.imp}/import`, { method: "POST", body: { folder: $("#mi-f", m).value || null } }); closeModal(); followJob(j.id, $("#m-job"), after); }); }));
   $$("[data-del]", el).forEach((b) => b.onclick = () => { const x = m.models.find((y) => y.id === b.dataset.del);
     modal(`<h2>Delete ${esc(x.label)}?</h2>
       <p class="small">This removes the downloaded or imported copy (${Math.round(x.local_size_mb)} MB) from this app's model store. You can download it again later.</p>
@@ -51,8 +51,7 @@ async function pageModels(el, rest) {
   $$("[data-rmm]", el).forEach((b) => b.onclick = guard(async () => { await api(`/models/${b.dataset.rmm}`, { method: "DELETE" }); route(); }));
   if (isAdmin()) $("#lm-open").onclick = () => modal(`<h2>Add a model from this computer</h2>
       <p class="muted small">Browse to the folder that holds the model (it has config.json and model.safetensors), or to a folder that contains several. It is read on the computer that runs the app (in Docker: a mounted folder).</p>
-      <div class="row"><input id="lm-f" class="grow" placeholder="Click Browse, or type a path"><button class="btn" id="lm-browse">Browse…</button><button class="btn" id="lm-scan">Check</button></div>
-      <div id="lm-pick" hidden class="card" style="margin-top:10px;max-height:260px;overflow:auto;padding:8px"></div>
+      <div class="row"><input id="lm-f" class="grow" placeholder="Click Browse, or type a path"><button class="btn sm" id="lm-scan">Check</button></div>
       <div id="lm-found" style="margin-top:10px"></div>
       <div id="lm-form" hidden class="stack" style="margin-top:10px">
         <div class="field-row"><label>Id<input id="lm-id"></label><label>Name in the list<input id="lm-label"></label>
@@ -72,18 +71,7 @@ async function pageModels(el, rest) {
         $$("[data-i]", m).forEach((b) => b.onclick = () => choose(r.found[+b.dataset.i]));
         if (r.found.length === 1 && !r.found[0].registered) choose(r.found[0]);
       });
-      const show = guard(async (path) => {
-        const r = await api("/models/local/browse?path=" + encodeURIComponent(path || ""));
-        const box = $("#lm-pick", m); box.hidden = false;
-        box.innerHTML = `<div class="row" style="margin-bottom:6px">${r.path ? `<button class="btn sm" data-go="${esc(r.parent)}">↑ Up</button>` : ""}<b class="small grow" style="overflow-wrap:anywhere">${esc(r.path || "This computer")}</b>
-          ${r.is_model ? `<button class="btn sm primary" data-use="${esc(r.path)}">Use this folder</button>` : r.path ? `<button class="btn sm" data-use="${esc(r.path)}">Look inside this folder</button>` : ""}</div>` +
-          (r.entries.length ? r.entries.map((e) => `<div class="row" style="padding:3px 0"><button class="btn sm ghost grow" style="text-align:left" data-go="${esc(e.path)}">📁 ${esc(e.name)}</button>
-            ${e.is_model ? pill("model", "ok") + `<button class="btn sm primary" data-use="${esc(e.path)}">Select</button>` : ""}</div>`).join("") : `<div class="muted small">No sub-folders here.</div>`) +
-          (r.truncated ? `<div class="muted small">Only the first 500 folders are shown. Type the path instead.</div>` : "");
-        $$("[data-go]", box).forEach((b) => b.onclick = () => show(b.dataset.go));
-        $$("[data-use]", box).forEach((b) => b.onclick = () => { $("#lm-f", m).value = b.dataset.use; box.hidden = true; check(); });
-      });
-      $("#lm-browse", m).onclick = () => show(($("#lm-f", m).value || "").trim());
+      attachBrowse($("#lm-f", m), { marker: "config.json", badge: "model", onPick: () => check() });
       $("#lm-scan", m).onclick = check;
       $("#lm-ok", m).onclick = guard(async () => {
         await api("/models/local", { method: "POST", body: { folder: pick.folder, id: $("#lm-id", m).value || null, label: $("#lm-label", m).value || null,

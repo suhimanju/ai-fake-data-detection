@@ -221,3 +221,6 @@ A model folder holds `config.json` and `model.safetensors` (or `pytorch_model.bi
 
 ## Delete a downloaded model
 Pretrained models page -> **Delete downloaded copy**. It removes the copy in `model_store` (and, if you tick the box, the Hugging Face cache copy). If a trained detector was made with that model, the dialog warns you: that detector needs the model to score new files, so download it again first. A folder you added with *Add local model* is never deleted, only removed from the list. API: `DELETE /api/v1/models/{id}/local?include_cache=true&force=true`.
+
+## "Not Found" when I click Browse
+The page is newer than the app that is running. Close the app window (or stop the server), start it again with `scripts\start_app.ps1` (or `docker compose up --build`), then reload the page with Ctrl+F5.

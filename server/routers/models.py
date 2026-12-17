@@ -5,7 +5,7 @@ the local copy, or add another Hugging Face model to the catalogue.
 """
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from aivd import model_auth, model_registry
+from aivd import fsbrowse, model_auth, model_registry
 
 from .. import jobs, security
 from ..schemas import (CustomModel, DataType, Job, LocalModel, LocalScan, Message, ModelAccessTest, ModelAccessUpdate,
@@ -56,11 +56,11 @@ def access_test(body: ModelAccessTest | None = None, user=Depends(security.admin
     return model_auth.test(body.model_id, body.data_type)
 
 
-@router.get("/local/browse", summary="Folder picker: list the folders at a path on the computer that runs the app (empty path = drives and shortcuts)")
+@router.get("/local/browse", summary="Folder picker for models (same as GET /fs/browse with marker=config.json; kept for older clients)")
 def browse_local(path: str = "", user=Depends(security.admin_user)):
     try:
-        return model_registry.browse(path)
-    except (FileNotFoundError, PermissionError) as e:
+        return fsbrowse.browse(path, False, "config.json")
+    except (FileNotFoundError, NotADirectoryError, PermissionError) as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
 
 

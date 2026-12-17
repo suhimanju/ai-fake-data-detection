@@ -237,44 +237,6 @@ def delete_copies(model_id: str, include_cache: bool = False) -> dict:
     return {"freed_mb": round(freed, 1), "deleted": what}
 
 
-def browse(path: str = "") -> dict:
-    """Folders on the computer that runs the app, for the folder picker. Only folder names are listed, never file contents."""
-    import string
-    if not path:
-        roots = []
-        home = Path.home()
-        for name in ("Downloads", "Documents", "Desktop", "models"):
-            if (home / name).is_dir():
-                roots.append({"name": name, "path": str(home / name), "is_model": False, "kind": "shortcut"})
-        roots.insert(0, {"name": "Home", "path": str(home), "is_model": False, "kind": "shortcut"})
-        if os.name == "nt":
-            for L in string.ascii_uppercase:
-                if os.path.exists(f"{L}:\\"):
-                    roots.append({"name": f"{L}:\\", "path": f"{L}:\\", "is_model": False, "kind": "drive"})
-        else:
-            roots.append({"name": "/", "path": "/", "is_model": False, "kind": "drive"})
-        return {"path": "", "parent": None, "entries": roots, "is_model": False, "truncated": False}
-    p = Path(path).expanduser()
-    if not p.is_dir():
-        raise FileNotFoundError(f"{p} is not a folder on this computer")
-    entries, trunc = [], False
-    try:
-        for e in sorted(os.scandir(p), key=lambda x: x.name.lower()):
-            try:
-                if not e.is_dir(follow_symlinks=False) or e.name.startswith(".") or e.name.startswith("$"):
-                    continue
-                entries.append({"name": e.name, "path": e.path, "is_model": os.path.exists(os.path.join(e.path, "config.json")), "kind": "folder"})
-            except OSError:
-                continue
-            if len(entries) >= 500:
-                trunc = True
-                break
-    except PermissionError:
-        raise PermissionError(f"no permission to open {p}")
-    parent = str(p.parent) if p.parent != p else ""
-    return {"path": str(p), "parent": parent, "entries": entries, "is_model": (p / "config.json").exists(), "truncated": trunc}
-
-
 def default_for(data_type: str) -> str | None:
     for mid, m in catalog().items():
         if data_type in m.get("default_for", []):

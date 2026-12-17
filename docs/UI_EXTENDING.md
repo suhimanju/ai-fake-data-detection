@@ -36,3 +36,14 @@ Options on a page: `admin: true` (admins only), `write: true` (hidden from read-
 * Never draw more than a few hundred table rows; page the rest (`limit` / `offset`).
 * Identical `GET`s at the same moment share one request, and are remembered for 2.5 s; any write forgets them (`api()` in app.js).
 * No inline scripts or styles that need `unsafe-inline`: the security policy allows only files from the app itself.
+
+
+## Folder picker (reusable)
+Any text box that holds a path on the computer that runs the app can get a Browse button with one line:
+
+```js
+attachBrowse($("#my-path"), { files: false });                              // pick a folder
+attachBrowse($("#zip"), { files: true });                                   // folders and files (a ZIP, say)
+attachBrowse($("#model"), { marker: "config.json", badge: "model", onPick: (path) => check(path) });
+```
+`marker` flags folders that contain that file. The server side is `aivd/fsbrowse.py` (pure functions, the operating system is a parameter so Windows / macOS / Linux behaviour is unit-tested on any computer) behind `GET /api/v1/fs/browse` (administrators only; names only, file contents are never read).

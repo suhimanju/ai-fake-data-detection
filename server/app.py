@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, audit, jobs, ratelimit, security
 from .config import API_PREFIX, APP_NAME, get_server_settings
 from . import reports as _reports  # noqa: F401  (registers the report export after each run)
-from .routers import (analyses, assets, auth, datasets, detectors, models, predictions, projects, reports, system, training,
+from .routers import (analyses, assets, auth, datasets, detectors, fs, models, predictions, projects, reports, system, training,
                       uploads, users)
 from .routers import jobs as jobs_router
 from .routers import users as users_router
@@ -114,7 +114,7 @@ def create_app() -> FastAPI:
         return resp
 
     for r in (system, auth, users, projects, uploads, datasets, models, training, detectors, analyses, predictions,
-              reports, jobs_router, assets):
+              reports, jobs_router, assets, fs):
         app.include_router(r.router, prefix=API_PREFIX)
     app.include_router(users_router.audit_router, prefix=API_PREFIX)
 

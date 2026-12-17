@@ -2082,7 +2082,7 @@
           }
         },
         {
-          "name": "Folder picker: list the folders at a path on the computer that runs the app (empty path = drives and shortcuts)",
+          "name": "Folder picker for models (same as GET /fs/browse with marker=config.json; kept for older clients)",
           "request": {
             "method": "GET",
             "header": [],
@@ -3548,6 +3548,47 @@
               "query": []
             },
             "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "Folder picker",
+      "item": [
+        {
+          "name": "List the folders at a path on the computer that runs the app (empty path = drives and shortcuts)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/fs/browse",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fs",
+                "browse"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "path",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "files",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "marker",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Names only: file contents are never read and nothing is changed. Works for Windows, macOS and Linux paths."
           }
         }
       ]

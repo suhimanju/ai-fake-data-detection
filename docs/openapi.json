@@ -3000,7 +3000,7 @@
         "tags": [
           "Pretrained models"
         ],
-        "summary": "Folder picker: list the folders at a path on the computer that runs the app (empty path = drives and shortcuts)",
+        "summary": "Folder picker for models (same as GET /fs/browse with marker=config.json; kept for older clients)",
         "operationId": "browse_local_api_v1_models_local_browse_get",
         "security": [
           {
@@ -5524,6 +5524,84 @@
             "OAuth2PasswordBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/fs/browse": {
+      "get": {
+        "tags": [
+          "Folder picker"
+        ],
+        "summary": "List the folders at a path on the computer that runs the app (empty path = drives and shortcuts)",
+        "description": "Names only: file contents are never read and nothing is changed. Works for Windows, macOS and Linux paths.",
+        "operationId": "browse_api_v1_fs_browse_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Path"
+            }
+          },
+          {
+            "name": "files",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "also list files (to pick a ZIP or a file)",
+              "default": false,
+              "title": "Files"
+            },
+            "description": "also list files (to pick a ZIP or a file)"
+          },
+          {
+            "name": "marker",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "flag folders that contain this file, e.g. config.json",
+              "title": "Marker"
+            },
+            "description": "flag folders that contain this file, e.g. config.json"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/audit": {
