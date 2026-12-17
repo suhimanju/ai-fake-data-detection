@@ -227,3 +227,9 @@ The page is newer than the app that is running. Close the app window (or stop th
 
 ## The Kaggle box says "No Kaggle sign-in on the server"
 The app reads the token from an environment variable when it starts. Set `KAGGLE_API_TOKEN` (or `KAGGLE_USERNAME` and `KAGGLE_KEY`) in the same window, then start the app again. In Docker put it in `.env` and run `docker compose up -d`. Then open Settings → Data access and press *Test the sign-in*. HTTP 403 from Kaggle: open the dataset page on kaggle.com once and accept its terms.
+
+## The screen still looks old after an update
+
+1. Stop the app (Ctrl+C in its terminal) and start it again **from the folder you just updated**.
+2. In the browser press Ctrl+F5.
+3. Look at the bottom of the left menu: it shows `Version 3.5.1` (or newer). If it is missing or shows an older number, the browser or the server is still using old files; check which folder the terminal is in when you start the app.

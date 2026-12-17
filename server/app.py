@@ -99,6 +99,8 @@ def create_app() -> FastAPI:
         h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
         if is_api:
             h.setdefault("Cache-Control", "no-store")
+        elif path == "/" or path.startswith("/ui/"):
+            h["Cache-Control"] = "no-cache"          # always re-check the page files, so an update shows after a restart
         if not path.startswith(("/docs", "/redoc")):             # the API docs page loads its viewer from a CDN
             h.setdefault("Content-Security-Policy", CSP)
         https = request.url.scheme == "https" or (cfg.trust_proxy and request.headers.get("x-forwarded-proto") == "https")

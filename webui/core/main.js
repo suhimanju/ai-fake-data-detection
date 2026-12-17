@@ -86,3 +86,14 @@ $("#reg-form").onsubmit = async (e) => {
 }
 if (S.token) start(); else logout();
 
+
+fetch(API + "/health").then((r) => r.json()).then((h) => { const b = document.getElementById("build"); if (b) b.textContent = "Version " + h.version; }).catch(() => {});
+
+/* A link inside a dialog (for example "Settings → Data access") leaves the dialog: close it, then go there. */
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("#modal a[href^='#/']");
+  if (!a) return;
+  closeModal();
+  if (a.getAttribute("href") === "#/settings") setTimeout(() => { const c = document.getElementById("s-data"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); }, 600);
+});
+window.addEventListener("hashchange", () => { const m = $("#modal"); if (m && !m.classList.contains("hidden") && !m.dataset.locked) closeModal(); });
