@@ -93,6 +93,32 @@ ZIPs are unpacked and labelled automatically (partial sets keep N files per clas
 * **Parallel jobs:** training, prediction and quick jobs run in separate lanes; the "running" badge opens the Jobs page.
 * **Look:** Inter and JetBrains Mono fonts, four accent colours, dark mode, loading placeholders, and an extension hook (`docs/UI_EXTENDING.md`).
 
+## What is new in 3.6 (Team Phoenix data-preparation core)
+
+- **The model you choose is the model that runs.** Image models are loaded with the class named in their own
+  config.json: CLIP as CLIP, ResNet as ResNet, ViT, ConvNeXt, DINOv2, EfficientNet, Swin ... as themselves. If (almost)
+  no pretrained weights load, training stops with a clear message instead of silently using random weights
+  (before 3.6 a ResNet folder was forced through the CLIP loader).
+- **Model families** (Pretrained models page, `GET/POST/DELETE /api/v1/models/families`): built-in CLIP, ResNet,
+  ViT/DeiT/BEiT, ConvNeXt, DINOv2, EfficientNet, Swin, RegNet, MobileNet, wav2vec 2.0 and GPT-2; add your own family
+  (name, what it is used for, the config.json model types it covers) and remove it again when no model uses it.
+- **Data preparation (Team Phoenix core):** 12 frames per video between 5% and 95% of its length; a data audit before
+  training (metadata confounder check per property, real/AI duplicate keyframes, K-Means scene clusters); source
+  groups from file names + perceptual hash (<= 10 bits) + frozen ResNet-18 fingerprints (cosine >= 0.90), always
+  independent of the training model, kept apart by StratifiedGroupKFold. Settings: `configs/settings.json -> grouping`.
+- **Threshold sensitivity:** training re-runs the grouping for pHash 6/8/10/12 bits x cosine 0.85/0.90/0.95 and
+  reports the grouped AUC of each, so the thresholds are shown not to drive the result.
+- **Calibration:** no calibration, Platt scaling and isotonic regression are compared on out-of-fold scores with the
+  same folds; the lowest Brier score is used ('none' wins ties) and stored in the detector. Reliability curve
+  (`calibration.png`), Brier score and expected calibration error in the results and the report.
+- **Error-cost policy:** a missed fake counts 5x a false alarm (`configs/settings.json -> costs`); training reports
+  the expected cost of every threshold, the lowest-cost threshold, the Bayes threshold and what the uncertain band
+  sends to review (`cost_curve.png`). The verdict thresholds are not changed automatically.
+- **Explanation scope** is stated everywhere: SHAP explains the forensic branch; per-frame scores and the occlusion
+  heatmap (Grad-CAM style) explain the pretrained-model branch; the final p_fake is their calibrated blend.
+- Detectors trained before 3.6 keep working: predictions read frames the way each model was trained (its model card),
+  and an old detector has no calibrator, so its scores are unchanged. Retrain to get the new audit and calibration.
+
 ## What is new in 3.5
 
 - Datasets are tagged train or test. Train lists show only train data, test lists show only test data, and projects accept only test data for predictions. The server refuses the wrong tag too.

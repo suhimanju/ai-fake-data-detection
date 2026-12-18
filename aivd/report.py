@@ -46,7 +46,8 @@ def fmt(v):
 
 VERDICT_COLOURS = {"Likely real": "2E7D32", "Uncertain": "B26A00", "Likely AI-generated": "C62828"}
 METRIC_COLS = ["AUC", "Accuracy", "Precision", "Recall (TPR)", "Specificity (TNR)", "F1", "LogLoss"]
-BRANCH_NAMES = {"combined": "Combined (final)", "embedding": "CLIP fingerprint branch",
+BRANCH_NAMES = {"combined": "Combined (final, calibrated)", "combined_raw": "Combined before calibration",
+                "embedding": "Pretrained-model fingerprint branch",
                 "forensic": "Forensic branch", "forensic_no_meta": "Forensic without file properties"}
 
 
@@ -369,7 +370,8 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
     if perf:
         D.table(["Type", "Training files", "Forensic model", "Embedding model", "CV AUC", "CV accuracy", "CV F1",
                  "CV log loss"], perf, [1.5, 1.8, 3.2, 3.2, 1.6, 1.8, 1.4, 1.5],
-                "Model performance, estimated by stratified k-fold cross-validation on the training data.")
+                "Model performance, estimated by k-fold cross-validation on the training data (source-grouped where the "
+                "data allowed it: no source on both sides of a split).")
 
     # ---- 2 training dataset
     D.h("2. Training dataset")
@@ -398,21 +400,26 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
             g = ds.groupby("label")[num].mean().round(1)
             D.table(["Class"] + num, [[idx] + [float(x) for x in r] for idx, r in g.iterrows()],
                     [2.2] + [14.3 / len(num)] * len(num), f"Average file properties by class ({m}).")
+        _audit_section(D, vtxt, m)
         D.figure(s.models_dir_for(m) / "embedding_map.png",
-                 "Unsupervised view of the CLIP fingerprints: PCA to two dimensions and K-Means clustering "
+                 "Unsupervised view of the pretrained-model fingerprints: PCA to two dimensions and K-Means clustering "
                  f"(Unit 2 Lec 3). Purity shows how well the classes separate without labels.", 11)
 
     # ---- 3 method and lecture mapping
     D.h("3. Method and mapping to the lecture topics")
-    D.p("The detector is a supervised binary classifier built with transfer learning. For videos it samples "
-        f"{s.sampling['frames_per_video']} frames, measures explainable forensic signals with plug-ins, extracts a "
-        "frozen CLIP ViT-B/32 fingerprint, compares several course algorithms with stratified cross-validation, "
-        "and blends the two best branches with a weight chosen by cross-validated log loss.")
+    D.p("The detector is a supervised binary classifier built with transfer learning. Data preparation follows the "
+        f"Team Phoenix core: for videos it samples {s.sampling['frames_per_video']} frames between "
+        f"{s.sampling['skip_start_fraction']:.0%} and {1 - s.sampling['skip_end_fraction']:.0%} of the video, audits "
+        "the data for shortcuts and duplicates, and groups files that share a source (file name, perceptual hash, "
+        "frozen ResNet-18 fingerprint) so that no source is on both sides of a validation split. It then measures "
+        "explainable forensic signals with plug-ins, extracts a frozen fingerprint with the pretrained model chosen "
+        "for training, compares several course algorithms with cross-validation, blends the two best branches with a "
+        "weight chosen by cross-validated log loss, and calibrates the blended probability.")
     rows = [[k, v] for k, v in lm["methods"].items()]
     for m, (det, _) in engines.items():
         rows.append([f"Forensic algorithm ({m}): {NICE.get(det.forensic_name)}", lm["algorithms"].get(det.forensic_name, "")])
         if det.uses_embedding:
-            rows.append([f"CLIP algorithm ({m}): {NICE.get(det.embedding_name)}", lm["algorithms"].get(det.embedding_name, "")])
+            rows.append([f"Fingerprint classifier ({m}): {NICE.get(det.embedding_name)}", lm["algorithms"].get(det.embedding_name, "")])
     D.table(["What the app does", "Lecture topic"], rows, [7.0, 9.5], "Methods used and the lecture each comes from.")
     used = {det.catalog.get(f, ("", ""))[1] for det, _ in engines.values() for f in det.feature_names}
     D.table(["Evidence group", "Lecture topic", "Why it indicates synthetic content"],
@@ -452,7 +459,9 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
         prep, est = model_settings(det.forensic_model)
         rows = []
         if m == "video":
-            rows.append(["Frame sampling", f"{s.sampling['frames_per_video']} frames per video, evenly spaced, "
+            smp = (_card(s, m).get("sampling") or s.sampling)
+            rows.append(["Frame sampling", f"{smp['frames_per_video']} frames per video, evenly spaced between "
+                         f"{smp['skip_start_fraction']:.0%} and {1 - smp['skip_end_fraction']:.0%} of its length, "
                          "plus the next frame of each", "Unit 1 Lec 2: data preparation"])
         rows.append(["Feature plug-ins", ", ".join(e.name for e in ext),
                      "Unit 3 Labs 4 and 7; see the evidence table in section 3"])
@@ -460,12 +469,13 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
                      lm["algorithms"].get(det.forensic_name, "")])
         if det.uses_embedding:
             eprep, eest = model_settings(det.embedding_model)
-            rows.append(["Visual fingerprint", f"{s.clip['model_name']} (frozen, 512 numbers per frame, averaged)",
-                         lm["methods"]["Transfer learning"]])
-            rows.append(["CLIP classifier", f"{NICE.get(det.embedding_name)}: {eprep} > {eest}",
+            pm = _card(s, m).get("pretrained_model") or {}
+            rows.append(["Visual fingerprint", f"{pm.get('id') or s.clip['model_name']} (frozen, one vector per "
+                         "frame, averaged)", lm["methods"]["Transfer learning"]])
+            rows.append(["Fingerprint classifier", f"{NICE.get(det.embedding_name)}: {eprep} > {eest}",
                          lm["algorithms"].get(det.embedding_name, "")])
             rows.append(["Blending", f"p_fake = {det.weight_forensic:.1f} x forensic + "
-                         f"{1 - det.weight_forensic:.1f} x CLIP (weight chosen by cross-validation)",
+                         f"{1 - det.weight_forensic:.1f} x pretrained-model branch (weight chosen by cross-validation)",
                          lm["methods"]["Log loss"]])
         if v:
             cands = ", ".join(NICE.get(c["model"], c["model"]) for c in v.get("algorithm_comparison", [])
@@ -481,7 +491,23 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
         rows.append(["Verdict thresholds", f"likely real below {s.verdict['real_below']}, likely AI above "
                      f"{s.verdict['ai_above']}; probabilities kept within {s.verdict['prob_floor']} to "
                      f"{s.verdict['prob_ceil']}", lm["methods"]["Threshold choice"]])
-        rows.append(["Explanations", "SHAP (TreeExplainer or permutation), per-frame CLIP scores, occlusion heatmap",
+        if v:
+            sg = v.get("source_groups") or {}
+            if sg:
+                rows.append(["Source grouping", f"{sg.get('n_groups')} groups ({sg.get('method')}); pHash within "
+                             f"{sg.get('phash_max_distance', '-')} bits, fingerprint cosine >= "
+                             f"{sg.get('similarity_threshold', '-')}", lm["methods"]["Cross-validation"]])
+            cal = v.get("calibration") or {}
+            if cal:
+                rows.append(["Calibration", f"{cal.get('chosen', 'none')} (compared none, Platt scaling and isotonic "
+                             "regression on out-of-fold scores; lowest Brier score wins)", lm["methods"]["Log loss"]])
+            cp = v.get("cost_policy") or {}
+            if cp:
+                rows.append(["Error costs", f"missed fake (FN) {cp['cost_false_negative']:g} : false alarm (FP) "
+                             f"{cp['cost_false_positive']:g}; lowest-cost threshold {cp['best_threshold']:.2f}",
+                             lm["methods"]["Threshold choice"]])
+        rows.append(["Explanations", "SHAP explains the forensic branch only; per-frame scores and the occlusion "
+                     "heatmap (Grad-CAM style) explain the pretrained-model branch; the final p_fake blends both",
                      lm["methods"]["SHAP explanations"]])
         D.table(["Component", f"What was used ({m} model)", "Lecture link"], rows, [3.2, 8.8, 4.5],
                 f"Algorithms and settings of the trained {m} model.", font=8.5)
@@ -489,10 +515,14 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
     D.h("4.4 The prediction, step by step", 2)
     for i, (step, where) in enumerate([
             ("Find and sort the input files; keep original filenames", "organize.py: organize"),
-            ("Read 16 frames from each video, plus the frame after each", "media_io.py: read_video"),
+            (f"Read {s.sampling['frames_per_video']} frames from each video "
+             f"({s.sampling['skip_start_fraction']:.0%}-{1 - s.sampling['skip_end_fraction']:.0%} of its length), "
+             "plus the frame after each", "media_io.py: read_video"),
             ("Measure the forensic signals with every enabled plug-in", "extract.py: extract_item; features/*.py"),
-            ("Turn each frame into a CLIP fingerprint and average them", "features/clip_embedding.py"),
-            ("Score both branches with the trained models and blend them", "detector.py: Detector.predict"),
+            ("Turn each frame into a fingerprint with the chosen pretrained model and average them",
+             "features/clip_embedding.py"),
+            ("Score both branches with the trained models, blend them and calibrate the result",
+             "detector.py: Detector.predict; calibration.py"),
             ("Assign the verdict from the thresholds", "detector.py: verdict"),
             ("Write and check predictions.csv", "predict.py: run"),
             ("Explain each result and write this report", "detector.py: explain, occlusion_heatmap; report.py")], 1):
@@ -539,8 +569,9 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
         D.figure(md / "score_histogram.png", "Separation of cross-validated scores; grey = uncertain band.", 12)
         D.figure(md / "model_comparison.png", "Algorithm comparison by cross-validated AUC; orange = selected "
                  "(Unit 1 Lec 3-4, Unit 2 Lec 1-2).", 12)
-        D.figure(md / "feature_importance.png", "Most influential forensic signals by mean |SHAP| "
-                 "(explainability outcome of Unit 2).", 12)
+        D.figure(md / "feature_importance.png", "Most influential forensic signals by mean |SHAP|. SHAP explains the "
+                 "forensic branch only (explainability outcome of Unit 2).", 12)
+        _validation_extras(D, v, md)
         D.table(["Threshold", "Accuracy", "Precision", "Recall", "Specificity", "F1", "FP", "FN"],
                 [[r["threshold"], r["Accuracy"], r["Precision"], r["Recall (TPR)"], r["Specificity (TNR)"], r["F1"],
                   r["FP"], r["FN"]] for r in v["threshold_table"]],
@@ -567,7 +598,7 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
         rows.append([r["filename"], r["type"], float(r["p_fake"]), r["verdict"],
                      "" if pd.isna(r.get("p_forensic")) else float(r["p_forensic"]),
                      "" if pd.isna(r.get("p_embedding")) else float(r["p_embedding"])])
-    D.table(["File", "Type", "p_fake", "Verdict", "Forensic", "CLIP"], rows, [5.6, 1.4, 1.6, 3.6, 1.8, 1.8],
+    D.table(["File", "Type", "p_fake", "Verdict", "Forensic", "Pretrained"], rows, [5.6, 1.4, 1.6, 3.6, 1.8, 1.8],
             "All predictions, highest probability first (the same values as predictions.csv).", font=8.5)
     if le:
         D.h("6.1 Check against known labels", 2)
@@ -586,9 +617,10 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
     # ---- 6 detailed findings
     D.page_break()
     D.h("7. Detailed findings")
-    D.p("Each finding shows the evidence snapshot (sampled frames with their CLIP scores, the occlusion heatmap of "
-        "the most suspicious frame, and the SHAP explanation), followed by the strongest evidence in plain English "
-        "with the lecture topic it relates to.")
+    D.p("Each finding shows the evidence snapshot (sampled frames with their pretrained-model scores, the occlusion "
+        "heatmap of the most suspicious frame, and the SHAP explanation), followed by the strongest evidence in plain "
+        "English with the lecture topic it relates to. Scope: SHAP explains the forensic branch; the frame scores and "
+        "the heatmap explain the pretrained-model branch; the final p_fake is their calibrated blend.")
     limit = cfg.get("detail_items", "all")
     detail = df.sort_values("p_fake", ascending=False)
     cap = int(cfg.get("detail_items_max", 100))
@@ -635,7 +667,7 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
             D.p(f"({er.error})", italic=True, size=9)
         if not pd.isna(r.get("p_embedding")):
             agree = (r["p_forensic"] > 0.5) == (r["p_embedding"] > 0.5)
-            D.p(f"Forensic branch {r['p_forensic']:.2f}, CLIP branch {r['p_embedding']:.2f}: the two kinds of evidence "
+            D.p(f"Forensic branch {r['p_forensic']:.2f}, pretrained-model branch {r['p_embedding']:.2f}: the two kinds of evidence "
                 + ("agree." if agree else "disagree, so treat this verdict with extra care."))
         for _, e in sh.head(4).iterrows():
             lec = groups.get(e["group"], {}).get("lecture", "")
@@ -658,7 +690,10 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
               "File properties can separate the classes in this dataset but are easy to fake (see the shortcut check).",
               "Re-compression, resizing, screen recording or added noise weaken several signals (Unit 3 Lab 7).",
               "Videos are judged from sampled frames; audio in video files is not analysed.",
-              "SHAP and heatmaps explain what the model relied on, not proof of manipulation.",
+              "SHAP and heatmaps explain what the model relied on, not proof of manipulation. SHAP covers only the "
+              "forensic branch; the frame scores and heatmap cover only the pretrained-model branch.",
+              "Calibration and the cost-optimal threshold are estimated on the training data; on a new source of "
+              "videos both can drift, so the uncertain band is kept as a safety margin.",
               "The app is a triage tool: uncertain cases go to a person; provenance (C2PA) and call-back checks remain "
               "stronger controls."]:
         D.bullet(t)
@@ -686,3 +721,86 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
     save_json({"created": time.strftime("%Y-%m-%d %H:%M:%S"), "predictions_chart": pc.name if pc.exists() else None,
                "files": evidence_out}, out_dir / "evidence.json")
     return path
+
+
+
+# ----------------------------------------------------------------------------- v3.6 sections
+def _card(s, m):
+    try:
+        return json.loads((s.models_dir_for(m) / "model_card.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _audit_section(D, v, m):
+    """Data audit (Team Phoenix data preparation): shortcuts, duplicates, scene clusters, source groups."""
+    a = v.get("data_audit") or {}
+    sg = v.get("source_groups") or {}
+    if not a and not sg:
+        return
+    D.p("Data audit before training", bold_lead="")
+    conf = a.get("confounders") or []
+    if conf:
+        D.table(["File property", "Real mean", "AI mean", "AUC on its own", "Assessment"],
+                [[c["label"], c["real_mean"], c["ai_mean"], c["single_feature_auc"], c["flag"]] for c in conf],
+                [4.0, 2.6, 2.6, 2.8, 3.0],
+                f"Metadata confounder check ({m}): a property whose AUC on its own is far from 0.5 could let the model "
+                "learn the file format instead of the fakery.", font=8.5)
+    sc = a.get("scene_clusters")
+    if sc:
+        D.p(f"K-Means on the frozen ResNet-18 keyframe fingerprints found {sc['k']} scene clusters; "
+            f"{sc['single_class_clusters']} hold only one class (purity {sc['purity']:.2f}). Clusters that hold one class "
+            "mean scenes and labels go together, which is why validation keeps sources apart (Unit 2 Lec 3).")
+    if sg:
+        fp = sg.get("fingerprints") or {}
+        D.p(f"Source groups: {sg.get('n_groups')} groups for {sg.get('n_files')} files (largest "
+            f"{sg.get('largest_group')}), linked by {sg.get('method')}. "
+            + (f"pHash pairs within {sg.get('phash_max_distance')} bits: {sg.get('phash_pairs', 0)}. " if sg.get('phash_max_distance') is not None else "")
+            + (f"Fingerprint pairs with cosine >= {sg.get('similarity_threshold')}: {sg.get('near_duplicate_pairs', 0)}. "
+               if sg.get("similarity_threshold") is not None else "")
+            + (f"Fingerprint model: {fp.get('embedding_model')}. " if fp.get("embedding_model") else "")
+            + (f"Note: {sg['note']}" if sg.get("note") else ""))
+    for w in (a.get("warnings") or [])[:6]:
+        D.bullet(" " + w, bold_lead="Audit finding:")
+    dups = a.get("cross_class_duplicates") or []
+    if dups:
+        D.table(["Real file", "AI file", "pHash bits apart"], [[d["real"], d["ai"], d["bits"]] for d in dups[:15]],
+                [6.5, 6.5, 3.0], "Real and AI files with an almost identical keyframe: check these labels.", font=8)
+
+
+def _validation_extras(D, v, md):
+    """Calibration, error-cost policy, grouping-threshold sensitivity and explanation scope."""
+    cal = v.get("calibration") or {}
+    if cal.get("methods"):
+        rows = [[k, r.get("brier", "-"), r.get("ece", "-"), "chosen" if k == cal.get("chosen") else ""]
+                for k, r in cal["methods"].items()]
+        D.table(["Calibration method", "Brier score", "Expected calibration error", ""], rows, [4.5, 3.5, 4.5, 3.0],
+                "Calibration compared on out-of-fold scores with the same validation folds (lower is better; "
+                "'none' is kept unless a method helps).")
+        D.figure(md / "calibration.png", "Reliability curve: mean predicted p_fake against the observed share of AI "
+                 "files per bin; a calibrated model lies on the diagonal (Unit 2 Lec 1: probabilities).", 9)
+    cp = v.get("cost_policy") or {}
+    if cp:
+        t3 = cp.get("three_tier", {})
+        D.p(f"A missed fake (false negative) is counted as {cp['cost_false_negative']:g} times as costly as a false "
+            f"alarm (false positive), because a fake endorsement or impersonation that gets through does more harm "
+            f"than one extra review. The decision rule that minimises this cost for a calibrated probability is "
+            f"'flag when p_fake >= {cp['bayes_threshold']:.2f}'; on the out-of-fold scores the lowest-cost single "
+            f"threshold is {cp['best_threshold']:.2f}. The app keeps a three-tier verdict instead: with the uncertain "
+            f"band ({t3.get('real_below')}-{t3.get('ai_above')}) {t3.get('review_share', 0):.0%} of files go to a person, "
+            f"{t3.get('confident_missed_fakes', 0)} fakes were confidently called real and "
+            f"{t3.get('confident_false_alarms', 0)} real files confidently called AI.", bold_lead="Error-cost policy. ")
+        D.figure(md / "cost_curve.png", "Expected cost per file against the threshold for 'likely AI'.", 11)
+    sens = v.get("threshold_sensitivity") or []
+    if sens:
+        D.table(["pHash bits", "Cosine", "Groups", "Largest", "Groups real/AI", "Grouped AUC (forensic)"],
+                [[r["phash_max"], r["cosine"], r["n_groups"], r["largest_group"],
+                  "/".join(str(x) for x in (r.get("groups_per_class") or [])),
+                  r["grouped_auc_forensic"] if r["grouped_auc_forensic"] is not None else "fallback"] for r in sens],
+                [2.4, 2.0, 2.2, 2.2, 3.2, 4.0],
+                "Sensitivity of the grouping thresholds: the honest AUC barely moving across settings shows the "
+                "chosen values (10 bits, cosine 0.90) are not doing the work.", font=8.5)
+    scope = v.get("explanation_scope") or {}
+    if scope:
+        D.table(["Explanation", "What it covers"], [[k, t] for k, t in scope.items()], [4.5, 12.0],
+                "Scope of each explanation.", font=8.5)

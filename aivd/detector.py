@@ -86,10 +86,22 @@ class Detector:
             p, pe = pf, np.full(len(items), np.nan)
         else:
             p = self.weight_forensic * pf + (1 - self.weight_forensic) * pe
+        p_raw = p
+        cal = getattr(self, "calibrator", None)             # detectors trained before v3.6 have none
+        if cal is not None:
+            try:
+                p = cal(p)
+            except Exception:  # noqa: BLE001  - a calibration problem must never stop a prediction
+                p = p_raw
         p = np.clip(p, v["prob_floor"], v["prob_ceil"])
         return pd.DataFrame({"filename": [it["filename"] for it in items], "p_fake": p,
                              "p_forensic": pf, "p_embedding": pe,
                              "verdict": [verdict(x) for x in p]})
+
+    @property
+    def calibration_method(self):
+        cal = getattr(self, "calibrator", None)
+        return getattr(cal, "method", "none") if cal is not None else "none"
 
     # ---------- explanations (SHAP) ----------
     def shap_matrix(self, X: pd.DataFrame) -> np.ndarray:

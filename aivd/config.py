@@ -44,6 +44,13 @@ def _to_builtin(o):
     raise TypeError(f"Not JSON serialisable: {type(o)}")
 
 
+GROUPING_DEFAULTS = {"fingerprint_model": "model_store/resnet-18", "phash_max_distance": 10, "cosine_threshold": 0.90,
+                     "max_group_share": 0.25, "min_groups_per_class": 5, "kmeans_max_clusters": 20,
+                     "sensitivity_phash": [6, 8, 10, 12], "sensitivity_cosine": [0.85, 0.90, 0.95]}
+COST_DEFAULTS = {"false_negative": 5.0, "false_positive": 1.0}
+CALIBRATION_DEFAULTS = {"methods": ["none", "platt", "isotonic"], "bins": 10}
+
+
 class Settings:
     """Dot-access wrapper around configs/settings.json plus resolved folder paths."""
 
@@ -68,6 +75,9 @@ class Settings:
         self.audio = raw.get("audio", {"max_seconds": 60})
         self.text = raw.get("text", {"perplexity_model": "gpt2", "max_tokens": 512})
         self.report = raw.get("report", {"enabled": False})
+        self.grouping = {**GROUPING_DEFAULTS, **raw.get("grouping", {})}
+        self.costs = {**COST_DEFAULTS, **raw.get("costs", {})}
+        self.calibration = {**CALIBRATION_DEFAULTS, **raw.get("calibration", {})}
         self.enabled_modalities = raw.get("modalities", {}).get("enabled", ["video"])
         self.default_modality = raw.get("modalities", {}).get("default", "video")
         self.modality_specs = {k: v for k, v in rules["modalities"].items() if k in self.enabled_modalities}
@@ -83,9 +93,25 @@ class Settings:
         return self.models_dir / modality
 
 
+_SAMPLING_OVERRIDE: dict = {}
+
+
+def set_sampling_override(values: dict | None):
+    """Make every later get_settings() in this process read frames the way the loaded detector was trained
+    (set by tools/predict.py from the model card). None or {} clears it."""
+    _SAMPLING_OVERRIDE.clear()
+    if values:
+        _SAMPLING_OVERRIDE.update({k: v for k, v in values.items()
+                                   if k in ("frames_per_video", "skip_start_fraction", "skip_end_fraction")})
+    get_settings().sampling.update(_SAMPLING_OVERRIDE)    # the cached settings object is shared: update it in place
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    return Settings(load_json(CONFIG_DIR / "settings.json"), load_json(CONFIG_DIR / "dataset_rules.json"))
+    raw = load_json(CONFIG_DIR / "settings.json")
+    if _SAMPLING_OVERRIDE:
+        raw = {**raw, "sampling": {**raw.get("sampling", {}), **_SAMPLING_OVERRIDE}}
+    return Settings(raw, load_json(CONFIG_DIR / "dataset_rules.json"))
 
 
 TRAINING_DEFAULTS = {"recommended_files_per_class": 50, "min_files_per_class_warn": 20, "imbalance_ratio_warn": 3,

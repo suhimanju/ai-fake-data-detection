@@ -7,10 +7,13 @@ Every pretrained model can be used in one of two ways:
   * local   - a copy kept in model_store/<id>/, downloaded once through the app or imported from a
               folder (for example one copied from a USB stick). It works without internet.
 
-Each model "family" is used by one feature plug-in:
-  clip     -> clip_embedding  (video, image)
+Each model belongs to a "family", and each family is served by one feature plug-in:
+  clip, resnet, vit, convnext, dinov2, efficientnet, swin, regnet, mobilenet -> clip_embedding (video, image;
+           every image model is loaded with the class that matches its own config.json)
   wav2vec2 -> audio_embedding (audio)
   gpt2     -> text_perplexity (text)
+Built-in families are defined below; more can be added (and removed again) in configs/models.json -> "families",
+through the API (POST/DELETE /api/v1/models/families) or the Pretrained models page.
 """
 from __future__ import annotations
 
@@ -22,7 +25,117 @@ from pathlib import Path
 
 from .config import CONFIG_DIR, PROJECT_DIR, load_json
 
-FAMILY_PLUGIN = {"clip": "clip_embedding", "wav2vec2": "audio_embedding", "gpt2": "text_perplexity"}
+from collections.abc import Mapping
+
+# what each feature plug-in can do with a pretrained model
+PLUGINS = {
+    "clip_embedding": {"label": "Image fingerprint (frozen image model)", "data_types": ["video", "image"]},
+    "audio_embedding": {"label": "Audio fingerprint (frozen speech model)", "data_types": ["audio"]},
+    "text_perplexity": {"label": "Text predictability (language model perplexity)", "data_types": ["text"]},
+}
+_IMG = ["video", "image"]
+BUILTIN_FAMILIES = {
+    "clip": {"label": "CLIP", "plugin": "clip_embedding", "data_types": _IMG, "model_types": ["clip", "clip_vision_model"]},
+    "resnet": {"label": "ResNet", "plugin": "clip_embedding", "data_types": _IMG, "model_types": ["resnet"]},
+    "vit": {"label": "ViT / DeiT / BEiT", "plugin": "clip_embedding", "data_types": _IMG, "model_types": ["vit", "deit", "beit"]},
+    "convnext": {"label": "ConvNeXt", "plugin": "clip_embedding", "data_types": _IMG, "model_types": ["convnext", "convnextv2"]},
+    "dinov2": {"label": "DINOv2", "plugin": "clip_embedding", "data_types": _IMG, "model_types": ["dinov2"]},
+    "efficientnet": {"label": "EfficientNet", "plugin": "clip_embedding", "data_types": _IMG, "model_types": ["efficientnet"]},
+    "swin": {"label": "Swin Transformer", "plugin": "clip_embedding", "data_types": _IMG, "model_types": ["swin", "swinv2"]},
+    "regnet": {"label": "RegNet", "plugin": "clip_embedding", "data_types": _IMG, "model_types": ["regnet"]},
+    "mobilenet": {"label": "MobileNet / MobileViT", "plugin": "clip_embedding", "data_types": _IMG,
+                  "model_types": ["mobilenet_v1", "mobilenet_v2", "mobilevit"]},
+    "wav2vec2": {"label": "wav2vec 2.0", "plugin": "audio_embedding", "data_types": ["audio"], "model_types": ["wav2vec2"]},
+    "gpt2": {"label": "GPT-2", "plugin": "text_perplexity", "data_types": ["text"], "model_types": ["gpt2"]},
+}
+
+
+def families() -> dict:
+    """Every model family: the built-in ones plus those added in configs/models.json -> families."""
+    out = {k: {**v, "builtin": True} for k, v in BUILTIN_FAMILIES.items()}
+    try:
+        custom = _raw().get("families") or {}
+    except Exception:  # noqa: BLE001
+        custom = {}
+    for k, v in custom.items():
+        if k in BUILTIN_FAMILIES or not isinstance(v, dict) or v.get("plugin") not in PLUGINS:
+            continue
+        out[k] = {"label": v.get("label") or k, "plugin": v["plugin"],
+                  "data_types": v.get("data_types") or PLUGINS[v["plugin"]]["data_types"],
+                  "model_types": [str(t).lower() for t in v.get("model_types") or []], "builtin": False}
+    return out
+
+
+def family_list() -> list[dict]:
+    """Families for the API and the UI, with the models that use each."""
+    cat = catalog()
+    return [{"id": k, **v, "plugin_label": PLUGINS[v["plugin"]]["label"],
+             "models": sorted(mid for mid, m in cat.items() if m.get("family") == k)}
+            for k, v in families().items()]
+
+
+def add_family(family_id: str, label: str, plugin: str, model_types: list[str] | None = None,
+               data_types: list[str] | None = None) -> dict:
+    fid = _slug(family_id)
+    if not fid:
+        raise ValueError("give the family an id")
+    if plugin not in PLUGINS:
+        raise ValueError(f"unknown plug-in '{plugin}'; choose one of {', '.join(PLUGINS)}")
+    if fid in families():
+        raise KeyError(f"a family with the id '{fid}' already exists")
+    allowed = PLUGINS[plugin]["data_types"]
+    types = [t for t in (data_types or allowed) if t in allowed] or allowed
+    raw = _raw()
+    raw.setdefault("families", {})[fid] = {"label": label or fid, "plugin": plugin, "data_types": types,
+                                           "model_types": [str(t).strip().lower() for t in (model_types or []) if str(t).strip()]}
+    with open(CATALOG_FILE, "w", encoding="utf-8") as f:
+        json.dump(raw, f, indent=2)
+    return {"id": fid, **families()[fid]}
+
+
+def remove_family(family_id: str):
+    if family_id in BUILTIN_FAMILIES:
+        raise ValueError(f"'{family_id}' is a built-in family and cannot be removed")
+    raw = _raw()
+    if family_id not in (raw.get("families") or {}):
+        raise KeyError(f"unknown family '{family_id}'")
+    users = sorted(mid for mid, m in raw["models"].items() if m.get("family") == family_id)
+    if users:
+        raise ValueError(f"the family '{family_id}' is used by {', '.join(users)}: remove or change those models first")
+    raw["families"].pop(family_id)
+    with open(CATALOG_FILE, "w", encoding="utf-8") as f:
+        json.dump(raw, f, indent=2)
+
+
+def family_for_type(model_type: str) -> str | None:
+    """The family of a model folder, from the model_type in its config.json (exact match first, then partial)."""
+    mt = str(model_type or "").lower()
+    if not mt:
+        return None
+    fams = families()
+    for k, v in fams.items():
+        if mt in v.get("model_types", []):
+            return k
+    for k, v in fams.items():
+        if any(t and t in mt for t in v.get("model_types", [])):
+            return k
+    return None
+
+
+class _FamilyPlugin(Mapping):
+    """family -> feature plug-in, read live from families() (kept under its old name for existing callers)."""
+
+    def __getitem__(self, fam):
+        return families()[fam]["plugin"]
+
+    def __iter__(self):
+        return iter(families())
+
+    def __len__(self):
+        return len(families())
+
+
+FAMILY_PLUGIN = _FamilyPlugin()
 CATALOG_FILE = CONFIG_DIR / "models.json"
 WEIGHT_PATTERNS = ["*.json", "*.safetensors", "*.txt", "*.model", "merges.txt", "vocab*"]
 
@@ -249,7 +362,7 @@ def models_for(data_type: str | None = None) -> list[dict]:
     for mid, m in catalog().items():
         if data_type and data_type not in m["data_types"]:
             continue
-        out.append({"id": mid, **m, "plugin": FAMILY_PLUGIN.get(m["family"]),
+        out.append({"id": mid, **m, "plugin": FAMILY_PLUGIN.get(m["family"]), "family_label": _family_label(m["family"]),
                     "downloaded": is_local(mid), "local_path": str(local_path(mid)) if is_local(mid) else None,
                     "local_size_mb": local_size_mb(mid) if is_local(mid) else 0.0,
                     "in_huggingface_cache": hf_cache_path(mid) is not None,
@@ -278,7 +391,7 @@ def apply(settings, model_id: str | None, source: str = "auto", data_type: str |
     Returns a short description for logs and the model card."""
     if model_id in (None, "", "none"):
         plugins = {FAMILY_PLUGIN[get(mid)["family"]] for mid in catalog()
-                   if data_type is None or data_type in get(mid)["data_types"]}
+                   if (data_type is None or data_type in get(mid)["data_types"]) and get(mid)["family"] in FAMILY_PLUGIN}
         for p in plugins:
             settings.features["enabled"][p] = False
         return {"id": "none", "ref": None, "source": None, "family": None}
@@ -289,13 +402,16 @@ def apply(settings, model_id: str | None, source: str = "auto", data_type: str |
                                                     and os.environ.get("AIVD_OFFLINE_TEST") != "1"), log=print)
     ref = resolve(model_id, source)
     fam = m["family"]
-    if fam == "clip":
+    plugin = FAMILY_PLUGIN.get(fam)
+    if plugin is None:
+        raise KeyError(f"model '{model_id}' has the family '{fam}', which is not defined (Pretrained models -> Model families)")
+    if plugin == "clip_embedding":
         settings.clip["model_name"] = ref
-    elif fam == "wav2vec2":
+    elif plugin == "audio_embedding":
         settings.audio["embedding_model"] = ref
-    elif fam == "gpt2":
+    elif plugin == "text_perplexity":
         settings.text["perplexity_model"] = ref
-    settings.features["enabled"][FAMILY_PLUGIN[fam]] = True
+    settings.features["enabled"][plugin] = True
     if ref == str(local_path(model_id)):
         os.environ["HF_HUB_OFFLINE"] = "1"          # local copy: never touch the internet
     else:                                           # online: sign in with the token set in configs/model_access.json etc.
@@ -575,9 +691,9 @@ def remove_custom(model_id: str):
 
 
 # ---------------------------------------------------------------- models that are already on this computer
-_TYPE_FAMILY = {"clip": "clip", "wav2vec2": "wav2vec2", "gpt2": "gpt2"}
-_FAMILY_TYPES = {"clip": ["video", "image"], "wav2vec2": ["audio"], "gpt2": ["text"]}
-_FAMILY_LABEL = {"clip": "CLIP (video, image)", "wav2vec2": "wav2vec 2.0 (audio)", "gpt2": "GPT-2 (text)"}
+def _family_label(fam):
+    f = families().get(fam)
+    return f"{f['label']} ({', '.join(f['data_types'])})" if f else fam
 
 
 def _slug(text: str) -> str:
@@ -602,12 +718,13 @@ def inspect_folder(folder: str) -> dict:
         out["problem"] = "config.json cannot be read"
         return out
     mt = str(c.get("model_type", "")).lower()
-    out["family"] = _TYPE_FAMILY.get(mt) or next((v for k, v in _TYPE_FAMILY.items() if k in mt), None)
+    out["family"] = family_for_type(mt)
     out["model_type"] = mt
     w, why = usable_weights(p)
     out["size_mb"] = folder_size_mb(p)
     out["problem"] = why if w is None else ("" if out["family"] else
-                                            f"model type '{mt or '?'}' is not one the app can use: choose CLIP, wav2vec 2.0 or GPT-2")
+                                            f"model type '{mt or '?'}' is not in any model family: add a family for it on the Pretrained models page, "
+                                             "or choose an image model (CLIP, ResNet, ViT ...), wav2vec 2.0 or GPT-2")
     out["ok"] = w is not None
     return out
 
@@ -642,13 +759,13 @@ def register_local(model_id: str, folder: str, family: str | None = None, label:
     if not info["ok"]:
         raise ValueError(f"{info['folder']}: {info['problem']}")
     family = family or info["family"]
-    if family not in _FAMILY_TYPES:
-        raise ValueError("choose what kind of model it is: CLIP, wav2vec 2.0 or GPT-2")
+    if family not in families():
+        raise ValueError("choose what kind of model it is (a model family): " + ", ".join(families()))
     model_id = _slug(model_id or info["name"])
     cat = catalog()
     if model_id in cat:
         raise KeyError(f"a model with the id '{model_id}' already exists: choose another id")
-    types = data_types or _FAMILY_TYPES[family]
+    types = data_types or families()[family]["data_types"]
     entry = {"label": label or f"{info['name']} (this computer)", "family": family, "repo": "", "data_types": types,
              "default_for": [], "approx_size_mb": int(info["size_mb"]), "custom": True, "local_only": True,
              "lecture": "Added from a folder on this computer"}

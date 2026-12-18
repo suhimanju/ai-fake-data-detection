@@ -240,5 +240,29 @@ def interpret(v: dict, card: dict | None = None) -> list[dict]:
         out.append(_c("info", "A partial set was used",
                       f"{sel.get('max_per_class')} files per class out of {a.get('real')} real and {a.get('fake')} AI available.",
                       "When happy with the settings, train again on the full set."))
+    for w in ((v.get("data_audit") or {}).get("warnings") or [])[:4]:
+        out.append(_c("warn", "Data audit", w))
+    cal = v.get("calibration") or {}
+    if cal.get("methods"):
+        ch = cal.get("chosen", "none")
+        r = cal["methods"].get(ch, {})
+        out.append(_c("ok" if r.get("ece", 1) < 0.1 else "info", f"Calibration: {ch}",
+                      f"Brier {r.get('brier', '?')}, expected calibration error {r.get('ece', '?')} on out-of-fold scores. "
+                      "Platt scaling and isotonic regression were compared with no calibration on the same folds."))
+    cp = v.get("cost_policy") or {}
+    if cp:
+        t3 = cp.get("three_tier", {})
+        out.append(_c("info", f"Error costs: a missed fake counts {cp['cost_false_negative']:g}x a false alarm",
+                      f"Lowest-cost threshold {cp['best_threshold']:.2f} (Bayes rule for calibrated scores: "
+                      f"{cp['bayes_threshold']:.2f}). With the uncertain band, {t3.get('review_share', 0):.0%} of files go to "
+                      f"review; {t3.get('confident_missed_fakes', 0)} fakes were confidently called real."))
+    sens = [r["grouped_auc_forensic"] for r in v.get("threshold_sensitivity") or [] if r.get("grouped_auc_forensic") is not None]
+    if sens:
+        out.append(_c("ok" if max(sens) - min(sens) < 0.05 else "warn", "Grouping thresholds checked",
+                      f"Grouped forensic AUC {min(sens):.2f}-{max(sens):.2f} across {len(sens)} pHash/cosine settings."))
+    if v.get("explanation_scope"):
+        out.append(_c("info", "What each explanation covers",
+                      "SHAP explains the forensic branch; frame scores and the heatmap explain the pretrained-model "
+                      "branch; the final p_fake is their calibrated blend."))
     out.append(_c("info", "Next step", "Go to Test and choose a dataset that was NOT used for training."))
     return out

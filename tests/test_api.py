@@ -148,6 +148,14 @@ def test_training_and_results(client, admin):
     assert client.get(f"{API}/detectors/video", headers=admin).json()["validation"]["n_videos"] == 6
     assert client.get(f"{API}/detectors/video/charts/roc", headers=admin).headers["content-type"] == "image/png"
     assert client.get(f"{API}/detectors/video/dataset-summary", headers=admin).json()["n_files"] == 6
+    # v3.6: data audit, calibration, error costs, grouping-threshold sensitivity and explanation scope are recorded
+    val = client.get(f"{API}/detectors/video", headers=admin).json()["validation"]
+    for key in ("data_audit", "calibration", "cost_policy", "threshold_sensitivity", "explanation_scope"):
+        assert key in val, key
+    assert val["calibration"]["chosen"] in ("none", "platt", "isotonic")
+    assert 0 < val["cost_policy"]["bayes_threshold"] < 1
+    assert "SHAP" in val["explanation_scope"]
+    assert val["source_groups"].get("fingerprints") is not None
     dash = client.get(f"{API}/detectors/video/dashboard", headers=admin)
     assert dash.status_code == 200, dash.text
     d = dash.json()
@@ -1188,3 +1196,22 @@ def test_kaggle_sign_in_is_central_and_renamable(monkeypatch, tmp_path):
     assert c["headers"]["Authorization"] == "Bearer KGAT_abcdefghijklmnop" and c["source"].endswith("MY_KG_TOKEN")
     st = kaggle.status()
     assert st["configured"] and "KGAT_abcdefghijklmnop" not in json.dumps(st) and st["masked"] == "KGA…mnop"
+
+
+def test_model_families(client, admin):
+    r = client.get(f"{API}/models/families", headers=admin).json()
+    ids = {f["id"] for f in r["families"]}
+    assert {"clip", "resnet", "vit", "wav2vec2", "gpt2"} <= ids
+    assert {p["id"] for p in r["plugins"]} == {"clip_embedding", "audio_embedding", "text_perplexity"}
+    body = {"id": "siglip-test", "label": "SigLIP", "plugin": "clip_embedding", "model_types": ["siglip"]}
+    assert client.post(f"{API}/models/families", headers=admin, json=body).status_code == 201
+    assert client.post(f"{API}/models/families", headers=admin, json=body).status_code == 409
+    # a model of the new family can be added; the family cannot be removed while the model uses it
+    m = {"id": "siglip-test-model", "label": "SigLIP test", "family": "siglip-test", "repo": "google/siglip-base-patch16-224"}
+    added = client.post(f"{API}/models", headers=admin, json=m)
+    assert added.status_code == 201 and added.json()["data_types"] == ["video", "image"]
+    assert client.delete(f"{API}/models/families/siglip-test", headers=admin).status_code == 409
+    assert client.delete(f"{API}/models/siglip-test-model", headers=admin).status_code == 200
+    assert client.delete(f"{API}/models/families/siglip-test", headers=admin).status_code == 200
+    assert client.delete(f"{API}/models/families/resnet", headers=admin).status_code == 409      # built-in
+    assert client.post(f"{API}/models", headers=admin, json={**m, "family": "nope"}).status_code == 400

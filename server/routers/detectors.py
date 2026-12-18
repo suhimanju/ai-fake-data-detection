@@ -15,7 +15,8 @@ from ..schemas import DataType, Message
 from ..util import inside, read_json
 
 router = APIRouter(prefix="/detectors", tags=["Trained detectors and results"])
-CHARTS = ["roc", "confusion", "score_histogram", "model_comparison", "feature_importance", "embedding_map"]
+CHARTS = ["roc", "confusion", "score_histogram", "model_comparison", "feature_importance", "embedding_map",
+          "calibration", "cost_curve"]
 
 
 def _brief(m: str) -> dict:

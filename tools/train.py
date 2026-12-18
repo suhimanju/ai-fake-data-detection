@@ -51,6 +51,15 @@ def fingerprint(s, extractors, modality):
     return hashlib.md5(key.encode()).hexdigest()[:10]
 
 
+EXPLANATION_SCOPE = {
+    "SHAP": "explains the forensic branch only (the hand-built measurements and the Random Forest or other "
+            "forensic model): which measurements pushed p_fake up or down",
+    "Frame scores and occlusion heatmap": "explain the pretrained-model branch: which sampled frames and which "
+                                          "regions of a frame raised the AI score (a Grad-CAM-style map made by "
+                                          "covering parts of the frame)",
+    "Final p_fake": "the weighted blend of both branches, then calibrated; neither explanation alone covers it",
+}
+
 NO_DATA = 3        # exit code: no (or too few) labelled training files yet
 MODEL_FAILED = 4   # exit code: the chosen pretrained model could not be loaded
 
@@ -400,8 +409,33 @@ def main():
               "          This run only proves the app works end to end.")
     else:
         print("=" * 72 + f"\nSTEP 4/6  Comparing algorithms with {folds}-fold stratified cross-validation")
-    from aivd.grouping import source_groups
-    groups, group_info = source_groups([it["filename"] for it in items], E, y)
+    # ---- data preparation core (Team Phoenix): fingerprints, data audit, leakage-free source groups
+    from aivd.data_audit import audit
+    from aivd.grouping import sensitivity, source_groups
+    names = [it["filename"] for it in items]
+    G = s.grouping
+    PH, FE = None, None
+    fp_info = {"note": f"keyframe fingerprints are only taken for video and image files (this is {modality})"}
+    if modality in ("video", "image"):
+        print("  [data audit] fingerprinting the middle keyframe of every file (pHash + frozen ResNet-18)", flush=True)
+        try:
+            from aivd.source_fingerprint import compute_fingerprints
+            PH, FE, fp_info = compute_fingerprints(used, modality, s, out_dir)
+            print(f"  [data audit] fingerprints ready ({fp_info.get('cache_hits', 0)} from cache, "
+                  f"{fp_info.get('seconds', 0)} s; ResNet-18: {'yes' if FE is not None else 'no'})", flush=True)
+        except Exception as e:  # noqa: BLE001  - the audit helps, it must never stop training
+            fp_info = {"note": f"fingerprints failed ({type(e).__name__}: {e}); file names are used for grouping"}
+            print(f"  [warning] {fp_info['note']}", flush=True)
+    audit_info = audit(items, y, names, PH, FE, s)
+    for msg in audit_info.get("warnings", []):
+        print(f"  [data audit] {msg}", flush=True)
+    gargs = {"min_groups": int(G["min_groups_per_class"]), "max_group_share": float(G["max_group_share"]),
+             "phashes": PH, "phash_max": int(G["phash_max_distance"])}
+    if FE is not None:
+        groups, group_info = source_groups(names, FE, y, sim_threshold=float(G["cosine_threshold"]), **gargs)
+    else:   # no ResNet-18 fingerprint: file names, pHash and (as before v3.6) the training model's embedding
+        groups, group_info = source_groups(names, E, y, **gargs)
+    group_info["fingerprints"] = fp_info
     if group_info.get("fallback") or folds < 2:
         groups = None
         print(f"  [info] validation split: random ({group_info.get('note') or 'too few files'})", flush=True)
@@ -434,6 +468,23 @@ def main():
         oof["combined"] = w * oof["forensic"] + (1 - w) * oof["embedding"]
     else:
         oof["combined"] = oof["forensic"]
+    # ---- calibration (Platt / isotonic vs none, chosen on the same folds) and the error-cost policy
+    from aivd.calibration import calibrate, cost_policy, reliability
+    from aivd.evaluation import calibration_plot, cost_plot
+    raw = oof["combined"]
+    calibrator, cal_report, calibrated = calibrate(y, raw, folds, seed, groups, tuple(s.calibration["methods"]),
+                                                   int(s.calibration["bins"]))
+    if cal_report["chosen"] != "none":
+        oof["combined_raw"] = raw
+        oof["combined"] = np.asarray(calibrated, dtype=float)
+    print(f"  [calibration] " + ", ".join(f"{m}: Brier {r['brier']:.3f} ECE {r['ece']:.3f}"
+                                          for m, r in cal_report["methods"].items() if "brier" in r)
+          + f" -> using {cal_report['chosen']}", flush=True)
+    policy = cost_policy(y, oof["combined"], float(s.costs["false_negative"]), float(s.costs["false_positive"]),
+                         s.verdict["real_below"], s.verdict["ai_above"])
+    print(f"  [cost] a missed fake costs {policy['cost_false_negative']:g}, a false alarm {policy['cost_false_positive']:g}: "
+          f"lowest-cost single threshold {policy['best_threshold']:.2f}; with the uncertain band "
+          f"{policy['three_tier']['review_share']:.0%} of files go to human review", flush=True)
     results = {k: {m: round(v, 4) if isinstance(v, float) else v for m, v in metrics_at(y, p).items()}
                for k, p in oof.items()}
     # the same chosen models with a plain random split: if this is much higher, the model was remembering sources
@@ -443,9 +494,32 @@ def main():
         pr = pf if "embedding" not in best else w * pf + (1 - w) * cv_oof(
             lambda: build(best["embedding"][0], "embedding", seed, len(y)), E, y, folds, seed)
         random_split = {m: round(v, 4) if isinstance(v, float) else v for m, v in metrics_at(y, pr).items()}
-        random_split["AUC_gap_vs_grouped"] = round(random_split["AUC"] - results["combined"]["AUC"], 4)
+        random_split["AUC_gap_vs_grouped"] = round(random_split["AUC"] - results.get("combined_raw", results["combined"])["AUC"], 4)
         print(f"  [check] random-split AUC {random_split['AUC']:.3f} vs grouped {results['combined']['AUC']:.3f} "
               f"(gap {random_split['AUC_gap_vs_grouped']:+.3f}; a large gap means sources leak across a random split)", flush=True)
+
+    # ---- how much do the grouping thresholds matter? (pHash bits x cosine), grouped AUC of the chosen forensic model
+    sens = []
+    if folds >= 2 and (PH is not None or FE is not None):
+        try:
+            for r in sensitivity(names, FE if FE is not None else E, y, PH, G["sensitivity_phash"],
+                                 G["sensitivity_cosine"] if FE is not None else [0.97],
+                                 float(G["max_group_share"]), int(G["min_groups_per_class"])):
+                g_r = r.pop("groups")
+                auc_r = None
+                if not r["fallback"]:
+                    p_r = cv_oof(lambda: build(best["forensic"][0], "forensic", seed, len(y)), X, y, folds, seed, g_r)
+                    auc_r = round(float(metrics_at(y, p_r)["AUC"]), 4)      # same metric as the comparison above
+                r["grouped_auc_forensic"] = auc_r
+                r["groups_per_class"] = list(r["groups_per_class"] or [])
+                sens.append(r)
+            aucs = [r["grouped_auc_forensic"] for r in sens if r["grouped_auc_forensic"] is not None]
+            if aucs:
+                print(f"  [check] grouping thresholds: grouped forensic AUC ranges {min(aucs):.3f}-{max(aucs):.3f} "
+                      f"over {len(sens)} settings (pHash {G['sensitivity_phash']} bits x cosine "
+                      f"{G['sensitivity_cosine']})", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"  [warning] threshold sensitivity check skipped ({type(e).__name__}: {e})", flush=True)
 
     print("=" * 72 + f"\nSTEP 5/6  Training the final model on all {noun(modality)}")
     fm = build(best["forensic"][0], "forensic", seed, len(y)).fit(X, y)
@@ -453,6 +527,7 @@ def main():
     det = Detector(fm, best["forensic"][0], feats, catalog, em, best.get("embedding", (None,))[0],
                    emb_ext.embedding_key if emb_ext else "clip", w,
                    background=X.sample(min(50, len(X)), random_state=0), modality=modality)
+    det.calibrator = calibrator
     det.save(out_dir / "detector.joblib")
     importance = det.global_importance(items)
     extra = {}
@@ -465,6 +540,11 @@ def main():
 
     print("=" * 72 + f"\nSTEP 6/6  Writing reports and charts to {out_dir}")
     save_plots(y, oof, importance, comparison, out_dir, modality)
+    curves = {"Before calibration": reliability(y, raw, int(s.calibration["bins"]))}
+    if cal_report["chosen"] != "none":
+        curves[f"After {cal_report['chosen']} calibration"] = reliability(y, oof["combined"], int(s.calibration["bins"]))
+    calibration_plot(y, curves, out_dir)
+    cost_plot(policy, out_dir)
     purity = embedding_map(E, y, out_dir, s.evaluation["kmeans_clusters"]) if E is not None else None
 
     rows = []
@@ -490,6 +570,14 @@ def main():
         "results": results, "algorithm_comparison": comparison,
         "threshold_table": threshold_table(y, oof["combined"]),
         "kmeans_cluster_purity": purity, **extra,
+        "data_audit": audit_info,
+        "calibration": {"chosen": cal_report["chosen"], "methods": cal_report["methods"],
+                        "note": cal_report.get("note", ""),
+                        "explanation": "Each method is fitted on out-of-fold scores with the same validation folds; "
+                                       "the lowest Brier score wins and 'none' wins ties."},
+        "cost_policy": policy,
+        "threshold_sensitivity": sens,
+        "explanation_scope": EXPLANATION_SCOPE,
     }
     save_json(validation, out_dir / "validation.json")
     save_json({
@@ -507,6 +595,11 @@ def main():
                                 if "embedding" in best else None),
         "fusion": f"p_fake = {w:.1f} x forensic + {1 - w:.1f} x embedding" if "embedding" in best else "forensic only",
         "verdict_thresholds": s.verdict,
+        "sampling": {k: v for k, v in s.sampling.items() if not k.startswith("_")},
+        "grouping": {k: v for k, v in s.grouping.items() if not k.startswith("_")},
+        "calibration": cal_report["chosen"],
+        "error_costs": {"false_negative": policy["cost_false_negative"], "false_positive": policy["cost_false_positive"]},
+        "explanation_scope": EXPLANATION_SCOPE,
         "features": {f: {"label": catalog[f][0], "group": catalog[f][1], "meaning": catalog[f][2]} for f in feats},
     }, out_dir / "model_card.json")
     save_json({"data": ", ".join(datasets), "datasets": datasets,
@@ -524,7 +617,14 @@ def main():
           f"- Combined AUC {c['AUC']:.3f}, accuracy {c['Accuracy']:.1%}, precision {c['Precision']:.1%}, "
           f"recall {c['Recall (TPR)']:.1%}, F1 {c['F1']:.3f}, log loss {c['LogLoss']:.3f}",
           f"- Without file properties the forensic branch scores AUC {results['forensic_no_meta']['AUC']:.3f} "
-          f"(shortcut check)", "", "Top signals: " + ", ".join(importance['label'].head(5))]
+          f"(shortcut check)",
+          f"- Source groups: {group_info.get('n_groups')} ({group_info.get('method')}); validation "
+          + ("source-grouped" if groups is not None else "random split (fallback)"),
+          f"- Calibration: {cal_report['chosen']} (Brier {results['combined']['Brier']:.3f}); error costs FN "
+          f"{policy['cost_false_negative']:g} : FP {policy['cost_false_positive']:g}, lowest-cost threshold "
+          f"{policy['best_threshold']:.2f}",
+          *[f"- Data audit: {w}" for w in audit_info.get("warnings", [])[:5]],
+          "", "Top signals: " + ", ".join(importance['label'].head(5))]
     (out_dir / "results_summary.md").write_text("\n".join(md), encoding="utf-8")
 
     print("\nCROSS-VALIDATED RESULTS")

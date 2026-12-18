@@ -5,6 +5,9 @@
 async function pageModels(el, rest) {
   const dt = rest[0] || "";
   const m = await api("/models" + (dt ? `?data_type=${dt}` : ""));
+  const fam = await api("/models/families").catch(() => ({ families: [], plugins: [] }));
+  const famOpts = fam.families.map((f) => [f.id, `${f.label} (${f.data_types.join(", ")})`]);
+  const famTypes = Object.fromEntries(fam.families.map((f) => [f.id, f.data_types]));
   el.innerHTML = `<div class="spread"><div class="row"><label>Data type<select id="m-dt"><option value="">All</option>${opts(TYPES.slice(1), dt)}</select></label></div>
       <span class="muted small">Local copies are kept in ${esc(m.store_folder)} and work without internet. Download says “unauthenticated”? <a href="#/settings">Add a token in Settings → Model access</a>.</span></div>
     <div class="card" style="margin-top:12px"><div class="spread"><div><b>Recommended free models</b>
@@ -15,6 +18,7 @@ async function pageModels(el, rest) {
         ${x.problem ? pill("needs repair", "bad") + `<div class="small" style="color:var(--bad)">${esc(x.problem)}</div>` : ""}${x.local_dir ? pill("your folder · offline", "ok") : x.downloaded ? pill("local copy · offline", "ok") : x.in_huggingface_cache ? pill("in Hugging Face cache", "info") : pill("online only")}</div>
       <div class="muted small" style="margin:6px 0">${esc(x.id)} · ${x.local_dir ? `<code title="used where it is">${esc(x.local_dir)}</code>` : `<code>${esc(x.repo)}</code>`} · ~${x.approx_size_mb || Math.round(x.local_size_mb) || "?"} MB · for ${x.data_types.join(", ")}
         ${Object.entries(m.default).filter(([, v]) => v === x.id).map(([k]) => pill("default for " + k, "accent")).join(" ")}</div>
+      <div class="small">${pill("family: " + (x.family_label || x.family), "info")}</div>
       <div class="muted small">${esc(x.lecture || "")}</div>${x.used_by && x.used_by.length ? `<div class="small">${pill("used by trained " + x.used_by.join(", "), "info")}</div>` : ""}
       ${can("models.manage") ? `<div class="row" style="margin-top:10px">${x.repo ? `<button class="btn sm primary" data-dl="${x.id}">${x.downloaded ? "Update from internet" : "Download"}</button>` : ""}
         ${x.in_huggingface_cache && !x.downloaded ? `<button class="btn sm" data-cache="${x.id}">Copy from cache</button>` : ""}
@@ -27,8 +31,19 @@ async function pageModels(el, rest) {
       <button class="btn primary" id="lm-open">Add local model…</button></div></div>
     <div class="card" style="margin-top:12px"><h2>Add another Hugging Face model</h2><div class="field-row">
       <label>Id<input id="c-id" placeholder="clip-vit-b32-laion"></label><label>Hugging Face repo<input id="c-repo" placeholder="laion/CLIP-ViT-B-32-laion2B-s34B-b79K"></label>
-      <label>Family<select id="c-fam">${opts([["clip", "CLIP (video, image)"], ["wav2vec2", "wav2vec 2.0 (audio)"], ["gpt2", "GPT-2 (text)"]], "clip")}</select></label>
-      <label>Label<input id="c-label" placeholder="CLIP ViT-B/32 (LAION)"></label><button class="btn primary" id="c-add">Add</button></div></div>` : ""}`;
+      <label>Family<select id="c-fam">${opts(famOpts, "clip")}</select></label>
+      <label>Label<input id="c-label" placeholder="CLIP ViT-B/32 (LAION)"></label><button class="btn primary" id="c-add">Add</button></div></div>
+    <div class="card" style="margin-top:12px"><h2>Model families</h2>
+      <div class="muted small">A family says what kind of model it is and what the app does with it. Every image family (CLIP, ResNet, ViT …) gives a frozen fingerprint of each frame; each model is loaded with the class its own config.json names. Add a family for another kind of model; built-in families and families still used by a model cannot be removed.</div>
+      <div class="tbl-wrap" style="margin-top:8px"><table><tr><th>Family</th><th>Used for</th><th>Data types</th><th>Recognised model types</th><th>Models</th><th></th></tr>
+      ${fam.families.map((f) => `<tr><td><b>${esc(f.label)}</b> <span class="muted small">${esc(f.id)}</span></td><td class="small">${esc(f.plugin_label)}</td><td class="small">${esc(f.data_types.join(", "))}</td>
+        <td class="small"><code>${esc((f.model_types || []).join(", ") || "-")}</code></td><td class="small">${esc(f.models.join(", ") || "-")}</td>
+        <td>${f.builtin ? pill("built-in") : f.models.length ? pill("in use", "info") : `<button class="btn sm danger" data-rmf="${esc(f.id)}">Remove</button>`}</td></tr>`).join("")}</table></div>
+      <div class="field-row" style="margin-top:10px">
+        <label>Id<input id="f-id" placeholder="siglip"></label><label>Name<input id="f-label" placeholder="SigLIP"></label>
+        <label>Used for<select id="f-plugin">${opts(fam.plugins.map((p) => [p.id, `${p.label} (${p.data_types.join(", ")})`]), "clip_embedding")}</select></label>
+        <label>Model types (config.json)<input id="f-types" placeholder="siglip, siglip_vision_model"></label>
+        <button class="btn primary" id="f-add">Add family</button></div></div>` : ""}`;
   $("#m-dt").onchange = (e) => location.hash = "#/models/" + e.target.value;
   const after = () => setTimeout(route, 600);
   if ($("#m-auto")) $("#m-auto").onclick = guard(async () => followJob((await api("/models/auto-download", { method: "POST" })).id, $("#m-job"), after));
@@ -55,7 +70,7 @@ async function pageModels(el, rest) {
       <div id="lm-found" style="margin-top:10px"></div>
       <div id="lm-form" hidden class="stack" style="margin-top:10px">
         <div class="field-row"><label>Id<input id="lm-id"></label><label>Name in the list<input id="lm-label"></label>
-          <label>Kind<select id="lm-fam">${opts([["clip", "CLIP (video, image)"], ["wav2vec2", "wav2vec 2.0 (audio)"], ["gpt2", "GPT-2 (text)"]], "clip")}</select></label></div>
+          <label>Kind<select id="lm-fam">${opts(famOpts, "clip")}</select></label></div>
         <label class="chk"><input type="checkbox" id="lm-copy"> Copy it into the app's model store (leave off to use the folder where it is)</label>
         <label class="chk"><input type="checkbox" id="lm-def"> Use it by default for its data types</label></div>
       <div class="row end" style="margin-top:12px"><button class="btn" data-close>Cancel</button><button class="btn primary" id="lm-ok" disabled>Add to list</button></div>`,
@@ -79,9 +94,14 @@ async function pageModels(el, rest) {
         closeModal(); toast("Model added to the list", "ok"); route(); });
     });
   if (can("models.manage")) $("#c-add").onclick = guard(async () => {
-    const fam = $("#c-fam").value; const types = { clip: ["video", "image"], wav2vec2: ["audio"], gpt2: ["text"] }[fam];
-    await api("/models", { method: "POST", body: { id: $("#c-id").value, repo: $("#c-repo").value, family: fam, label: $("#c-label").value || $("#c-id").value, data_types: types } });
+    const f = $("#c-fam").value; const types = famTypes[f];
+    await api("/models", { method: "POST", body: { id: $("#c-id").value, repo: $("#c-repo").value, family: f, label: $("#c-label").value || $("#c-id").value, data_types: types } });
     toast("Model added", "ok"); route(); });
+  if (can("models.manage")) $("#f-add").onclick = guard(async () => {
+    await api("/models/families", { method: "POST", body: { id: $("#f-id").value, label: $("#f-label").value || $("#f-id").value,
+      plugin: $("#f-plugin").value, model_types: $("#f-types").value.split(",").map((t) => t.trim()).filter(Boolean) } });
+    toast("Family added", "ok"); route(); });
+  $$("[data-rmf]", el).forEach((b) => b.onclick = guard(async () => { const r = await api(`/models/families/${b.dataset.rmf}`, { method: "DELETE" }); toast(r.message, "ok"); route(); }));
 }
 
 

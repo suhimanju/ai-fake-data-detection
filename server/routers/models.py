@@ -9,7 +9,7 @@ from aivd import fsbrowse, model_auth, model_registry
 
 from .. import jobs, security
 from ..schemas import (CustomModel, DataType, Job, LocalModel, LocalScan, Message, ModelAccessTest, ModelAccessUpdate,
-                       ModelImport)
+                       ModelFamily, ModelImport)
 
 router = APIRouter(prefix="/models", tags=["Pretrained models"])
 
@@ -84,6 +84,40 @@ def add_local(body: LocalModel, user=Depends(security.require("models.manage")))
     return _one(model_registry._slug(body.id or model_registry.inspect_folder(body.folder)["name"]))
 
 
+@router.get("/families", summary="Model families: what kinds of pretrained model the app can use")
+def list_families(user=Depends(security.current_user)):
+    """Built-in families (CLIP, ResNet, ViT, ConvNeXt, DINOv2, EfficientNet, Swin, RegNet, MobileNet, wav2vec 2.0,
+    GPT-2) and the ones you added. Each is served by one feature plug-in."""
+    return {"families": model_registry.family_list(),
+            "plugins": [{"id": k, **v} for k, v in model_registry.PLUGINS.items()]}
+
+
+@router.post("/families", status_code=201, summary="Add a model family")
+def add_family(body: ModelFamily, user=Depends(security.require("models.manage"))):
+    try:
+        f = model_registry.add_family(body.id, body.label, body.plugin, body.model_types, body.data_types)
+    except KeyError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e).strip("'\""))
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+    from .. import audit
+    audit.log("model.family_add", user["username"], f["id"], detail=f"plugin={body.plugin}")
+    return f
+
+
+@router.delete("/families/{family_id}", response_model=Message, summary="Remove a model family you added")
+def remove_family(family_id: str, user=Depends(security.require("models.manage"))):
+    try:
+        model_registry.remove_family(family_id)
+    except KeyError as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e).strip("'\""))
+    except ValueError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    from .. import audit
+    audit.log("model.family_remove", user["username"], family_id)
+    return {"message": f"family {family_id} removed"}
+
+
 @router.get("/{model_id}", summary="One pretrained model")
 def get_model(model_id: str, user=Depends(security.current_user)):
     return _one(model_id)
@@ -143,7 +177,12 @@ def delete_local(model_id: str, include_cache: bool = False, force: bool = False
 def add_model(body: CustomModel, user=Depends(security.require("models.manage"))):
     if body.id in model_registry.catalog():
         raise HTTPException(status.HTTP_409_CONFLICT, "a model with this id already exists")
+    fams = model_registry.families()
+    if body.family not in fams:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"unknown family '{body.family}'; known: {', '.join(fams)}")
     entry = body.model_dump(exclude={"id"})
+    entry["data_types"] = [t for t in (body.data_types or fams[body.family]["data_types"])
+                           if t in fams[body.family]["data_types"]] or fams[body.family]["data_types"]
     entry["default_for"] = []
     entry["custom"] = True
     model_registry.add_custom(body.id, entry)

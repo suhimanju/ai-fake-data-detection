@@ -10,10 +10,10 @@
     "output_dir": "outputs"
   },
   "sampling": {
-    "_help": "How many frames are read from each video. More frames = steadier but slower.",
-    "frames_per_video": 16,
-    "skip_start_fraction": 0.03,
-    "skip_end_fraction": 0.03,
+    "_help": "How many frames are read from each video. Team Phoenix data preparation: 12 frames evenly spaced between 5% and 95% of the video (the start and end often hold titles, fades or black frames). A trained model remembers the sampling it was trained with and predictions use the same.",
+    "frames_per_video": 12,
+    "skip_start_fraction": 0.05,
+    "skip_end_fraction": 0.05,
     "analysis_max_side": 512
   },
   "features": {
@@ -61,6 +61,40 @@
     "ai_above": 0.65,
     "prob_floor": 0.02,
     "prob_ceil": 0.98
+  },
+  "costs": {
+    "_help": "Error-cost policy (Unit 1 Lec 5). A missed fake (false negative: an AI video called real) is assumed to cost 5 times a false alarm (a real video flagged as AI), because a fake endorsement or impersonation that gets through does more harm than a review. Training reports the expected cost of every threshold and the lowest-cost one; the verdict thresholds above are not changed automatically.",
+    "false_negative": 5.0,
+    "false_positive": 1.0
+  },
+  "calibration": {
+    "_help": "Probability calibration. Training compares no calibration, Platt scaling and isotonic regression on the out-of-fold scores with the same (source-grouped) folds and keeps the lowest Brier score; 'none' wins ties. The chosen calibrator is stored in the detector, so every p_fake is calibrated.",
+    "methods": [
+      "none",
+      "platt",
+      "isotonic"
+    ],
+    "bins": 10
+  },
+  "grouping": {
+    "_help": "Leakage-free validation (Team Phoenix data preparation). Files are linked into one source group when their names share a stem, their middle keyframes' perceptual hashes differ by at most phash_max_distance bits, or their frozen ResNet-18 fingerprints have cosine similarity >= cosine_threshold (same class only). Thresholds tighten automatically when one group would hold more than max_group_share of the files. fingerprint_model is a local folder; it is fixed so the groups never depend on the model chosen for training. Training also re-runs the grouping for every value in sensitivity_phash x sensitivity_cosine and reports the grouped AUC of each.",
+    "fingerprint_model": "model_store/resnet-18",
+    "phash_max_distance": 10,
+    "cosine_threshold": 0.9,
+    "max_group_share": 0.25,
+    "min_groups_per_class": 5,
+    "kmeans_max_clusters": 20,
+    "sensitivity_phash": [
+      6,
+      8,
+      10,
+      12
+    ],
+    "sensitivity_cosine": [
+      0.85,
+      0.9,
+      0.95
+    ]
   },
   "evaluation": {
     "threshold_table": [

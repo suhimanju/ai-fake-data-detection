@@ -42,6 +42,16 @@ def apply_trained_model_choice(s, modality, verbose=True):
         card = json.loads(card_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
+    if modality == "video":
+        # read frames exactly as during training (v3.6: 12 frames, 5%-95%; older models: 16 frames, 3%-97%)
+        from aivd.config import set_sampling_override
+        samp = card.get("sampling")
+        if not isinstance(samp, dict):
+            samp = ({"frames_per_video": int(card["frames_per_video"]), "skip_start_fraction": 0.03,
+                     "skip_end_fraction": 0.03} if card.get("frames_per_video") else {})
+        set_sampling_override(samp)
+        s.sampling.update({k: v for k, v in samp.items()
+                           if k in ("frames_per_video", "skip_start_fraction", "skip_end_fraction")})
     pm = card.get("pretrained_model") or {}
     if not pm.get("id"):
         return

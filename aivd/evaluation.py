@@ -10,7 +10,8 @@ from sklearn.metrics import (accuracy_score, brier_score_loss, confusion_matrix,
 
 from .config import get_settings
 
-NAMES = {"combined": "Combined (final)", "embedding": "CLIP fingerprint branch",
+NAMES = {"combined": "Combined (final)", "combined_raw": "Combined before calibration",
+         "embedding": "Pretrained-model fingerprint branch",
          "forensic": "Forensic branch", "forensic_no_meta": "Forensic without file properties"}
 
 
@@ -111,7 +112,41 @@ def embedding_map(X, y, out_dir, k=2):
     for lab, name, mk in [(0, "Real", "o"), (1, "AI", "^")]:
         sel = keep[y[keep] == lab]
         ax.scatter(Z[sel, 0], Z[sel, 1], s=18, alpha=0.7, marker=mk, label=name)
-    ax.set_title(f"CLIP fingerprints, PCA view (K-Means purity {purity:.2f})")
+    ax.set_title(f"Pretrained-model fingerprints, PCA view (K-Means purity {purity:.2f})")
     ax.set_xlabel("PC 1"); ax.set_ylabel("PC 2"); ax.legend()
     fig.tight_layout(); fig.savefig(out_dir / "embedding_map.png", dpi=130); plt.close(fig)
     return float(purity)
+
+
+def calibration_plot(y, curves: dict, out_dir, title="Reliability curve (cross-validated)"):
+    """Reliability (calibration) curve: mean predicted p_fake per bin vs the observed share of AI files.
+    curves: label -> reliability() result. A perfectly calibrated model lies on the diagonal."""
+    fig, ax = plt.subplots(figsize=(5.2, 5))
+    ax.plot([0, 1], [0, 1], "k--", lw=0.8, label="Perfect calibration")
+    for i, (label, rel) in enumerate(curves.items()):
+        xs = [b["mean_predicted"] for b in rel["bins"]]
+        ys = [b["observed_ai_share"] for b in rel["bins"]]
+        ax.plot(xs, ys, "o-", lw=2.4 if i == len(curves) - 1 else 1.2,
+                label=f"{label} (Brier {rel['brier']:.3f}, ECE {rel['ece']:.3f})")
+    ax.set_xlim(0, 1); ax.set_ylim(0, 1)
+    ax.set_xlabel("Mean predicted p_fake"); ax.set_ylabel("Observed share of AI files")
+    ax.set_title(title); ax.legend(fontsize=7.5, loc="upper left")
+    fig.tight_layout(); fig.savefig(out_dir / "calibration.png", dpi=130); plt.close(fig)
+
+
+def cost_plot(policy: dict, out_dir):
+    """Expected cost per file against the decision threshold (false negatives weighted more)."""
+    t = [r["threshold"] for r in policy["table"]]
+    c = [r["cost_per_file"] for r in policy["table"]]
+    fig, ax = plt.subplots(figsize=(6, 3.4))
+    ax.plot(t, c, "o-", color="#d95f02")
+    ax.axvline(policy["best_threshold"], color="#2b7bba", ls="--",
+               label=f"Lowest cost: threshold {policy['best_threshold']:.2f}")
+    v = get_settings().verdict
+    ax.axvspan(v["real_below"], v["ai_above"], color="grey", alpha=0.15, label="Uncertain band (human review)")
+    ax.set_xlabel("Threshold for 'likely AI'")
+    ax.set_ylabel("Expected cost per file")
+    ax.set_title(f"Error cost: a missed fake costs {policy['cost_false_negative']:g}x, a false alarm "
+                 f"{policy['cost_false_positive']:g}x", fontsize=9)
+    ax.legend(fontsize=8)
+    fig.tight_layout(); fig.savefig(out_dir / "cost_curve.png", dpi=130); plt.close(fig)

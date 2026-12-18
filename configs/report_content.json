@@ -6,7 +6,7 @@
     "requirements": [
       {
         "requirement": "Estimate the probability that a video is AI-generated",
-        "how": "p_fake from the blended forensic and CLIP models (detector.py: Detector.predict)",
+        "how": "p_fake from the blended forensic and pretrained-model branches, then calibrated (detector.py: Detector.predict; calibration.py)",
         "lecture": "Unit 2 Lec 1: Logistic Regression (probabilities)"
       },
       {
@@ -16,7 +16,7 @@
       },
       {
         "requirement": "Explain the evidence (SHAP, LIME or Grad-CAM)",
-        "how": "SHAP for the forensic model, per-frame CLIP scores, occlusion heatmap as a Grad-CAM-style map (detector.py: explain, occlusion_heatmap)",
+        "how": "SHAP explains the forensic branch; per-frame scores and an occlusion heatmap (Grad-CAM style) explain the pretrained-model branch (detector.py: explain, occlusion_heatmap)",
         "lecture": "Unit 2 explainability outcome; Unit 3 Lab 3 heat-maps"
       },
       {
@@ -48,6 +48,11 @@
         "requirement": "Validation results in the app",
         "how": "Cross-validated metrics and charts on the Results page and section 5 of this report",
         "lecture": "Unit 1 Lec 5 and Lec 9"
+      },
+      {
+        "requirement": "Data preparation and honest validation (25% of the marks)",
+        "how": "Data audit (metadata confounders, cross-class duplicates, K-Means scene clusters) and source groups from file names, pHash and frozen ResNet-18 fingerprints, kept apart by StratifiedGroupKFold; threshold sensitivity reported (data_audit.py, source_fingerprint.py, grouping.py)",
+        "lecture": "Unit 1 Lec 2-3 and Lec 9; Unit 2 Lec 3"
       }
     ]
   },
@@ -78,15 +83,15 @@
     },
     {
       "package": "torch",
-      "used_for": "Runs the pretrained CLIP neural network",
+      "used_for": "Runs the pretrained image model (CLIP, ResNet, ViT ...) and the frozen ResNet-18 fingerprint",
       "where": "features/clip_embedding.py",
       "lecture": "Unit 3: deep learning"
     },
     {
       "package": "transformers",
-      "used_for": "Downloads and loads the pretrained CLIP ViT-B/32 model (and GPT-2 for text)",
+      "used_for": "Loads the pretrained model chosen for training with its own class (CLIP, ResNet, ViT ...; GPT-2 for text, wav2vec 2.0 for audio)",
       "where": "features/clip_embedding.py",
-      "lecture": "Unit 3 deck: transformers; Lab 5: CLIP"
+      "lecture": "Unit 3 deck: transfer learning, CNNs and transformers"
     },
     {
       "package": "shap",
@@ -169,7 +174,7 @@
   ],
   "code_snippets": [
     {
-      "title": "Sampling 16 frames from a video",
+      "title": "Sampling frames from a video (12 frames, 5% to 95%)",
       "module": "aivd.media_io",
       "object": "read_video",
       "lecture": "Unit 1 Lec 2: data preparation",
@@ -197,11 +202,11 @@
       "explanation": "Estimates motion with optical flow, moves the next frame back along it, and measures what still differs. Generated textures morph instead of moving."
     },
     {
-      "title": "CLIP visual fingerprint (transfer learning)",
+      "title": "Visual fingerprint with the chosen pretrained model (transfer learning)",
       "module": "aivd.features.clip_embedding",
       "object": "ClipEmbedding.embed_pixels",
-      "lecture": "Unit 3: transfer learning by feature extraction; Lab 5: CLIP",
-      "explanation": "Passes frames through the frozen pretrained CLIP model and keeps the normalised 512-number output for each frame."
+      "lecture": "Unit 3: transfer learning by feature extraction",
+      "explanation": "Passes frames through the frozen pretrained image model chosen for training (CLIP, ResNet, ViT ...) and keeps one normalised vector per frame."
     },
     {
       "title": "The competing algorithms",
@@ -218,11 +223,32 @@
       "explanation": "Standardises the features, then fits a logistic regression with L2 regularisation."
     },
     {
-      "title": "Fair testing with 5-fold cross-validation",
+      "title": "Perceptual hash of the middle keyframe",
+      "module": "aivd.source_fingerprint",
+      "object": "phash",
+      "lecture": "Unit 1 Lec 2: data preparation",
+      "explanation": "Near-identical frames (re-uploads, re-encodes) differ by only a few of the 64 bits, so files of one source can be found."
+    },
+    {
+      "title": "Source groups (union-find over names, pHash and ResNet-18)",
+      "module": "aivd.grouping",
+      "object": "_source_groups",
+      "lecture": "Unit 1 Lec 9: cross-validation; Unit 2 Lec 3: clustering",
+      "explanation": "Links files of one source; thresholds tighten automatically so one group can never swallow the data."
+    },
+    {
+      "title": "Metadata confounder check",
+      "module": "aivd.data_audit",
+      "object": "confounders",
+      "lecture": "Unit 1 Lec 3: biased training samples",
+      "explanation": "A file property that separates the classes on its own would let the model learn the file format instead of the fakery."
+    },
+    {
+      "title": "Fair testing with source-grouped cross-validation",
       "module": "tools.train",
       "object": "cv_oof",
       "lecture": "Unit 1 Lec 9: k-fold cross-validation",
-      "explanation": "Every video is scored by a model trained on the other folds, giving honest out-of-fold predictions."
+      "explanation": "Every file is scored by a model trained on the other folds; with source groups, no source is on both sides of a split."
     },
     {
       "title": "Evaluation metrics",
@@ -232,11 +258,18 @@
       "explanation": "Computes AUC, accuracy, precision, recall, specificity, F1, log loss and Brier score from the out-of-fold predictions."
     },
     {
+      "title": "Calibration: none vs Platt vs isotonic",
+      "module": "aivd.calibration",
+      "object": "calibrate",
+      "lecture": "Unit 2 Lec 1: probabilities; Unit 1 Lec 5: thresholds",
+      "explanation": "Each method is fitted on out-of-fold scores with the same folds; the lowest Brier score wins and 'none' wins ties."
+    },
+    {
       "title": "Blending the two branches and the verdict",
       "module": "aivd.detector",
       "object": "Detector.predict",
       "lecture": "Unit 2 Lec 1: probabilities and thresholds",
-      "explanation": "Combines the forensic and CLIP probabilities with the weight chosen by cross-validation, clips them to 0.02 to 0.98, and assigns the verdict."
+      "explanation": "Combines the forensic and pretrained-model probabilities with the weight chosen by cross-validation, applies the chosen calibration, clips them to 0.02 to 0.98, and assigns the verdict."
     },
     {
       "title": "SHAP explanation",

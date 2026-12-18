@@ -238,7 +238,8 @@ class LocalModel(BaseModel):
                         examples=["C:/Users/me/Downloads/models/clip-vit-base-patch32"])
     id: Optional[str] = Field(None, description="short id for the list (default: the folder name)")
     label: Optional[str] = None
-    family: Optional[Literal["clip", "wav2vec2", "gpt2"]] = Field(None, description="what kind of model it is (default: read from config.json)")
+    family: Optional[str] = Field(None, description="model family id from GET /models/families (default: read from config.json)",
+                                  examples=["resnet"])
     data_types: Optional[list[DataType]] = None
     mode: Literal["link", "copy"] = Field("link", description="link = use the folder where it is (nothing copied or deleted); copy = copy it into model_store")
     default: bool = Field(False, description="use it by default for its data types")
@@ -251,10 +252,22 @@ class LocalScan(BaseModel):
 class CustomModel(BaseModel):
     id: str = Field(examples=["clip-vit-base-patch32-laion"])
     label: str
-    family: Literal["clip", "wav2vec2", "gpt2"]
+    family: str = Field(description="model family id from GET /models/families", examples=["clip", "resnet", "vit"])
     repo: str = Field(description="Hugging Face model id", examples=["laion/CLIP-ViT-B-32-laion2B-s34B-b79K"])
-    data_types: list[DataType]
+    data_types: Optional[list[DataType]] = Field(None, description="default: the data types of the family")
     approx_size_mb: Optional[int] = None
+
+
+class ModelFamily(BaseModel):
+    id: str = Field(min_length=1, max_length=40, examples=["siglip"])
+    label: str = Field(min_length=1, max_length=80, examples=["SigLIP"])
+    plugin: Literal["clip_embedding", "audio_embedding", "text_perplexity"] = Field(
+        description="what the app does with models of this family: clip_embedding = frozen image fingerprint "
+                    "(video, image), audio_embedding = frozen speech fingerprint (audio), text_perplexity = language "
+                    "model predictability (text)")
+    model_types: list[str] = Field(default_factory=list, description="model_type values from config.json that belong "
+                                   "to this family (used to recognise folders)", examples=[["siglip", "siglip_vision_model"]])
+    data_types: Optional[list[DataType]] = None
 
 
 class Job(BaseModel):

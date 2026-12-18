@@ -146,3 +146,25 @@ group on one side of every split. Training also scores the chosen models with a 
 difference (`results_random_split.AUC_gap_vs_grouped` in `validation.json`): a big gap means sources leak across a random
 split. If a class has fewer than 5 groups the app falls back to a random split and says so. `tools/make_submission.py`
 builds the ZIP the hackathon brief asks for.
+
+
+## Data preparation core and evaluation (v3.6)
+
+Training (`tools/train.py`, step 4) now runs, in this order:
+
+1. `aivd/source_fingerprint.py` - middle keyframe of every video or image: 64-bit pHash (OpenCV DCT) and a frozen
+   ResNet-18 embedding from `grouping.fingerprint_model` (default `model_store/resnet-18`), cached in
+   `models/<type>/fingerprint_cache.joblib`. Independent of the model chosen for training.
+2. `aivd/data_audit.py` - confounder check (single-property AUC per file property), real/AI duplicate keyframes,
+   K-Means scene clusters. Results in `validation.json -> data_audit`; warnings in the log, the Results page and the report.
+3. `aivd/grouping.py` - union-find over file names, pHash (<= `phash_max_distance` bits) and ResNet-18 cosine
+   (>= `cosine_threshold`), same class only, thresholds tightened when a group would exceed `max_group_share`;
+   `sensitivity()` repeats it over `sensitivity_phash` x `sensitivity_cosine`.
+4. Algorithms compared with StratifiedGroupKFold (unchanged), then `aivd/calibration.py` chooses none / Platt /
+   isotonic by Brier score on the same folds and computes the error-cost policy from `configs/settings.json -> costs`.
+5. The detector stores the calibrator (`Detector.calibrator`), so `Detector.predict` returns calibrated p_fake.
+
+The visual plug-in (`aivd/features/clip_embedding.py`, name kept for compatibility) loads CLIP with
+`CLIPVisionModelWithProjection` and every other image model with `AutoModel` (pooled output), and checks that the
+pretrained weights were really loaded. Model families live in `aivd/model_registry.py` (`BUILTIN_FAMILIES`) plus
+`configs/models.json -> families`.
