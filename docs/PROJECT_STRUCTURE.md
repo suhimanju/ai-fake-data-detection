@@ -52,7 +52,7 @@ AI_Fake_Data_Detection_App_Team_Phoenix/
 ## tools/ — what a job runs
 
 `organize_data`, `train`, `predict`, `export_report`, `robustness_check`, `model_tool`, `import_data` are the
-steps behind the buttons. `check_setup`, `check_requirements`, `check_submission` are health checks.
+steps behind the buttons. `check_setup`, `check_requirements`, `check_submission` are health checks; `make_submission` builds the hackathon ZIP (README.txt, predictions.csv, no videos or secrets); `aivd/grouping.py` puts files of one source in one validation group.
 `make_api_docs` rebuilds `docs/openapi.json`.
 
 ## webui/ — the browser app

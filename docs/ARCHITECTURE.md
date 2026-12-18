@@ -136,3 +136,13 @@ Settings (`configs/settings.json` -> `report`): `heatmaps`, `heatmap_files` (20:
 
 ### Large result tables
 The table of every file is written as raw XML rows in Word (about 30x faster than python-docx row by row), as plain-text cells in pieces of 300 rows in PDF, and capped at the top 200 rows in PowerPoint (the full list is in Excel, CSV and Word). 20,000 files: Word table 0.7 s, PDF 2 s, PowerPoint 0.3 s, Excel 4 s.
+
+
+## Honest validation (v3.5.7)
+
+Cross-validation is **source-grouped**: `aivd/grouping.py` puts files that share a source (same file-name stem, or
+near-identical pretrained-model fingerprints of the same class) into one group, and `StratifiedGroupKFold` keeps each
+group on one side of every split. Training also scores the chosen models with a plain random split and stores the
+difference (`results_random_split.AUC_gap_vs_grouped` in `validation.json`): a big gap means sources leak across a random
+split. If a class has fewer than 5 groups the app falls back to a random split and says so. `tools/make_submission.py`
+builds the ZIP the hackathon brief asks for.

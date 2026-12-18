@@ -124,7 +124,7 @@
     "detail_items": "all",
     "heatmaps": true,
     "heatmap_frames": 3,
-    "heatmap_files": 20,
+    "heatmap_files": 60,
     "heatmap_grid": 7,
     "heatmap_grid_others": 5,
     "snapshot_dpi": 110,

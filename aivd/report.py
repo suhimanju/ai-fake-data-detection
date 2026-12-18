@@ -470,8 +470,11 @@ def build_report(df: pd.DataFrame, items: list, engines: dict, input_dir, out_di
         if v:
             cands = ", ".join(NICE.get(c["model"], c["model"]) for c in v.get("algorithm_comparison", [])
                               if c["branch"] == "forensic")
-            cv_txt = f"{v['cv_folds']}-fold stratified cross-validation" if v.get("cv_folds", 0) >= 2 \
-                else "no cross-validation (too few files)"
+            sg = v.get("source_groups") or {}
+            kind = "source-grouped" if str(v.get("validation_split", "")).startswith("grouped") else "stratified"
+            cv_txt = (f"{v['cv_folds']}-fold {kind} cross-validation"
+                      + (f" ({sg.get('n_groups')} source groups; no source on both sides of a split)" if kind == "source-grouped" else "")
+                      ) if v.get("cv_folds", 0) >= 2 else "no cross-validation (too few files)"
             rows.append(["Model selection", f"{cv_txt}, lowest "
                          f"{v['selection_metric'].replace('_', ' ')} wins; candidates: {cands}",
                          lm["methods"]["Cross-validation"]])

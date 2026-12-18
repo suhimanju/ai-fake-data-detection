@@ -208,6 +208,22 @@ def interpret(v: dict, card: dict | None = None) -> list[dict]:
             out.append(_c("error", f"Weak separation (AUC {auc:.2f})",
                           "The model is not much better than guessing.",
                           "Check that the real/fake labels are right, add more data, or use a pretrained model."))
+    rs = v.get("results_random_split") or {}
+    if rs and v.get("cv_folds"):
+        gap = rs.get("AUC_gap_vs_grouped", 0)
+        sg = v.get("source_groups") or {}
+        if gap > 0.03:
+            out.append(_c("warn", f"A random split would have overstated the score by {gap:.2f} AUC",
+                          f"Random split AUC {rs.get('AUC', 0):.2f}, source-grouped AUC {auc:.2f}. Files from the same source "
+                          "look alike, so a random split lets the model remember them. The grouped number is the honest one.",
+                          "Report the grouped score; add videos from more different sources."))
+        else:
+            out.append(_c("ok", "Validation is source-grouped",
+                          f"{sg.get('n_groups', '?')} source groups kept apart; random-split AUC differs by only {gap:+.2f}."))
+    elif v.get("cv_folds") and str(v.get("validation_split", "")).startswith("random"):
+        out.append(_c("info", "Validation used a random split",
+                      "Too few separate sources to group files, so a random split was used. If several files come from "
+                      "one source the score may be optimistic."))
     nm = res.get("forensic_no_meta", {}).get("AUC")
     if nm is not None and auc is not None and auc - nm > 0.15 and v.get("cv_folds"):
         out.append(_c("warn", "Part of the score comes from file properties",

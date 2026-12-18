@@ -292,14 +292,20 @@ def gather(datasets, modality, files, extractors, s, out_dir):
     return items, np.array(y), failed, used
 
 
-def cv_oof(make, X, y, folds, seed):
+def cv_oof(make, X, y, folds, seed, groups=None):
+    """Out-of-fold probabilities. With `groups` (files of one source share a number) no source is ever on both sides
+    of a split, which is the honest estimate; without them the split is random and can flatter the model."""
     if folds < 2:
         # Too few files for cross-validation (fewer than 2 of a class): fit and score on the same files.
         # This only proves the pipeline works; the numbers say nothing about real accuracy.
         return make().fit(X, y).predict_proba(X)[:, 1]
-    skf = StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed)
+    if groups is not None:
+        from sklearn.model_selection import StratifiedGroupKFold
+        splits = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y, groups)
+    else:
+        splits = StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y)
     oof = np.zeros(len(y))
-    for tr, te in skf.split(X, y):
+    for tr, te in splits:
         m = make().fit(X.iloc[tr] if hasattr(X, "iloc") else X[tr], y[tr])
         oof[te] = m.predict_proba(X.iloc[te] if hasattr(X, "iloc") else X[te])[:, 1]
     return oof
@@ -394,12 +400,20 @@ def main():
               "          This run only proves the app works end to end.")
     else:
         print("=" * 72 + f"\nSTEP 4/6  Comparing algorithms with {folds}-fold stratified cross-validation")
+    from aivd.grouping import source_groups
+    groups, group_info = source_groups([it["filename"] for it in items], E, y)
+    if group_info.get("fallback") or folds < 2:
+        groups = None
+        print(f"  [info] validation split: random ({group_info.get('note') or 'too few files'})", flush=True)
+    else:
+        print(f"  [info] validation split: grouped by source - {group_info['n_groups']} groups for {len(y)} files "
+              f"(largest {group_info['largest_group']}; {group_info['method']}), so no source is on both sides.", flush=True)
     comparison, oof = [], {}
     best = {}
     for branch, cands, data in [("forensic", s.models["forensic_candidates"], X),
                                 ("embedding", s.models["embedding_candidates"] if E is not None else [], E)]:
         for name in cands:
-            p = cv_oof(lambda: build(name, branch, seed, len(y)), data, y, folds, seed)
+            p = cv_oof(lambda: build(name, branch, seed, len(y)), data, y, folds, seed, groups)
             m = metrics_at(y, p)
             comparison.append({"branch": branch, "model": name, "AUC": round(m["AUC"], 4),
                                "LogLoss": round(m["LogLoss"], 4), "Accuracy": round(m["Accuracy"], 4),
@@ -410,7 +424,7 @@ def main():
     for c in comparison:
         c["selected"] = best.get(c["branch"], (None,))[0] == c["model"]
     oof["forensic"] = best["forensic"][1]
-    oof["forensic_no_meta"] = cv_oof(lambda: build(best["forensic"][0], "forensic", seed, len(y)), X[no_meta], y, folds, seed)
+    oof["forensic_no_meta"] = cv_oof(lambda: build(best["forensic"][0], "forensic", seed, len(y)), X[no_meta], y, folds, seed, groups)
     w = 1.0
     if "embedding" in best:
         oof["embedding"] = best["embedding"][1]
@@ -422,6 +436,16 @@ def main():
         oof["combined"] = oof["forensic"]
     results = {k: {m: round(v, 4) if isinstance(v, float) else v for m, v in metrics_at(y, p).items()}
                for k, p in oof.items()}
+    # the same chosen models with a plain random split: if this is much higher, the model was remembering sources
+    random_split = None
+    if groups is not None:
+        pf = cv_oof(lambda: build(best["forensic"][0], "forensic", seed, len(y)), X, y, folds, seed)
+        pr = pf if "embedding" not in best else w * pf + (1 - w) * cv_oof(
+            lambda: build(best["embedding"][0], "embedding", seed, len(y)), E, y, folds, seed)
+        random_split = {m: round(v, 4) if isinstance(v, float) else v for m, v in metrics_at(y, pr).items()}
+        random_split["AUC_gap_vs_grouped"] = round(random_split["AUC"] - results["combined"]["AUC"], 4)
+        print(f"  [check] random-split AUC {random_split['AUC']:.3f} vs grouped {results['combined']['AUC']:.3f} "
+              f"(gap {random_split['AUC_gap_vs_grouped']:+.3f}; a large gap means sources leak across a random split)", flush=True)
 
     print("=" * 72 + f"\nSTEP 5/6  Training the final model on all {noun(modality)}")
     fm = build(best["forensic"][0], "forensic", seed, len(y)).fit(X, y)
@@ -461,6 +485,8 @@ def main():
                                     if len(y) < 20 else "")),
         "selected": {"forensic": best["forensic"][0], "embedding": best.get("embedding", (None,))[0],
                      "weight_forensic": w, "weight_embedding": round(1 - w, 2) if "embedding" in best else 0},
+        "validation_split": ("grouped by source (StratifiedGroupKFold)" if groups is not None else "random stratified"),
+        "source_groups": group_info, "results_random_split": random_split,
         "results": results, "algorithm_comparison": comparison,
         "threshold_table": threshold_table(y, oof["combined"]),
         "kmeans_cluster_purity": purity, **extra,
@@ -491,7 +517,7 @@ def main():
     c = results["combined"]
     md = [f"# Results summary: {modality} ({validation['trained_at']})", "",
           f"- Data: {len(y)} {modality} files ({validation['n_real']} real, {validation['n_ai']} AI), "
-          + (f"{folds}-fold stratified CV" if folds >= 2 else "no cross-validation (too few files)"),
+          + (f"{folds}-fold " + ("source-grouped" if groups is not None else "stratified") + " CV" if folds >= 2 else "no cross-validation (too few files)"),
           *([f"- NOTE: {validation['note']}"] if validation["note"] else []),
           f"- Forensic algorithm: {best['forensic'][0]}; embedding algorithm: {best.get('embedding', ('none',))[0]}",
           f"- Fusion: {json.load(open(out_dir / 'model_card.json'))['fusion']}",
